@@ -2,7 +2,7 @@
   "uid": "wilma-hub-trends",
   "title": "Wilma Hub — Student Trends, Attendance & Reports",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "refresh": "15m",
   "time": {
     "from": "now-1y",
@@ -1311,7 +1311,9 @@
           "rawQuery": true,
           "rawSql": "SELECT\n  date_trunc('month', ln.note_date)::timestamptz AS \"time\",\n  CASE\n  WHEN ln.type_class = 'at-tp87' OR ln.type_label ILIKE 'Selvittämätön poissaolo%' THEN 'Unsolved absence'\n  WHEN ln.type_class = 'at-tp90' OR ln.type_label ILIKE 'Myöhästyminen%' THEN 'Late'\n  WHEN ln.type_class = 'at-tp83' OR ln.type_label ILIKE 'Terveydellinen syy%' OR ln.type_label ILIKE 'Sairaus%' THEN 'Health reason'\n  WHEN ln.type_class = 'at-tp85' OR ln.type_label ILIKE 'Muu selvitetty%' THEN 'Cleared absence'\n  WHEN ln.type_class = 'at-tp84' OR ln.type_label ILIKE 'Ennalta anottu%' THEN 'Pre-applied leave'\n  WHEN ln.type_class = 'at-tp86' OR ln.type_label ILIKE 'Luvaton%' THEN 'Unauthorized absence'\n  WHEN ln.type_class = 'at-tp89' OR ln.type_label ILIKE 'Opiskelu muualla%' THEN 'Studying elsewhere'\n  WHEN ln.type_class = 'at-tp88' OR ln.type_label ILIKE 'Muu koulutyö%' THEN 'Other school work'\n  WHEN ln.type_class = 'at-tp11' OR ln.type_label ILIKE 'Tiedoksi%' THEN 'Information'\n  WHEN ln.type_class = 'at-tp53' OR ln.type_label ILIKE 'Hyvä%' THEN 'Great!'\n  WHEN ln.type_class IN ('at-tp46','at-tp47','at-tp48','at-tp49','at-tp50','at-tp51','at-tp52') OR ln.sentiment = 'positive' THEN 'Positive'\n  WHEN ln.type_class = 'at-tp58' OR ln.type_label ILIKE '%tehtäviä tekemättä%' THEN 'Incomplete tasks'\n  WHEN ln.type_class = 'at-tp57' OR ln.type_label ILIKE '%puuttui%' THEN 'Missing equipment'\n  WHEN ln.type_class IN ('at-tp54','at-tp55','at-tp56') THEN 'Behavior'\n  ELSE COALESCE(tc.translated_text, ln.type_label)\nEND AS metric,\n  COUNT(*)::double precision AS value\nFROM lesson_notes ln\nLEFT JOIN translation_cache tc ON tc.source_text = ln.type_label AND tc.language = 'en' AND tc.context = 'lesson_note_type'\nWHERE ln.student_id IN ($student)\n  AND ln.note_date >= $__timeFrom()::date\n  AND ln.note_date <= $__timeTo()::date\nGROUP BY 1, 2\nORDER BY 1, 2;"
         }
-      ]
+      ],
+      "timeFrom": "1y",
+      "hideTimeOverride": false
     },
     {
       "id": 12,
@@ -1568,7 +1570,7 @@
     },
     {
       "id": 1,
-      "title": "Overall Monthly Average Grade (4–10 Scale)",
+      "title": "Overall Monthly Average Grade — Last 12 Months (4–10 Scale)",
       "type": "timeseries",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -1611,13 +1613,15 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\n  month_start::timestamptz AS \"time\",\n  student_name AS metric,\n  ROUND(AVG(avg_grade)::numeric, 2)::double precision AS value\nFROM v_monthly_grades\nWHERE avg_grade IS NOT NULL\n  AND student_id IN ($student)\n  AND month_start >= date_trunc('month', $__timeFrom()::date)\n  AND month_start <= $__timeTo()::date\nGROUP BY 1, 2\nORDER BY 1;"
+          "rawSql": "WITH dated_grades AS (\n  SELECT student_id, date_trunc('month', exam_date)::date AS month_start, grade_numeric\n  FROM exams\n  WHERE grade_numeric IS NOT NULL AND exam_date >= $__timeFrom()::date AND exam_date <= $__timeTo()::date\n  UNION ALL\n  SELECT student_id, date_trunc('month', completed_date)::date AS month_start, grade_numeric\n  FROM course_assessments\n  WHERE grade_numeric IS NOT NULL AND completed_date IS NOT NULL\n    AND completed_date >= $__timeFrom()::date AND completed_date <= $__timeTo()::date\n)\nSELECT\n  g.month_start::timestamptz AS \"time\",\n  COALESCE(NULLIF(s.metadata_json->>'nickname', ''), s.full_name) AS metric,\n  ROUND(AVG(g.grade_numeric)::numeric, 2)::double precision AS value\nFROM dated_grades g\nJOIN students s ON s.id = g.student_id\nWHERE g.student_id IN ($student)\nGROUP BY 1, 2\nORDER BY 1;"
         }
-      ]
+      ],
+      "timeFrom": "1y",
+      "hideTimeOverride": false
     },
     {
       "id": 2,
-      "title": "Monthly Average Grade by Subject (English, 4–10 Scale)",
+      "title": "Monthly Average Grade by Subject — Last 12 Months (English, 4–10 Scale)",
       "type": "timeseries",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -1656,9 +1660,11 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\n  g.month_start::timestamptz AS \"time\",\n  g.student_name || ' — ' || COALESCE(tc.translated_text, g.subject) AS metric,\n  ROUND(AVG(g.avg_grade)::numeric, 2)::double precision AS value\nFROM v_monthly_grades g\nLEFT JOIN translation_cache tc ON tc.source_text = g.subject AND tc.language = 'en' AND tc.context = 'subject'\nWHERE g.avg_grade IS NOT NULL\n  AND g.student_id IN ($student)\n  AND g.month_start >= date_trunc('month', $__timeFrom()::date)\n  AND g.month_start <= $__timeTo()::date\nGROUP BY 1, 2\nORDER BY 1;"
+          "rawSql": "WITH dated_grades AS (\n  SELECT student_id, date_trunc('month', exam_date)::date AS month_start, subject, grade_numeric\n  FROM exams\n  WHERE grade_numeric IS NOT NULL AND exam_date >= $__timeFrom()::date AND exam_date <= $__timeTo()::date\n  UNION ALL\n  SELECT student_id, date_trunc('month', completed_date)::date AS month_start, subject_name AS subject, grade_numeric\n  FROM course_assessments\n  WHERE grade_numeric IS NOT NULL AND completed_date IS NOT NULL\n    AND completed_date >= $__timeFrom()::date AND completed_date <= $__timeTo()::date\n)\nSELECT\n  g.month_start::timestamptz AS \"time\",\n  COALESCE(NULLIF(s.metadata_json->>'nickname', ''), s.full_name) || ' — ' || COALESCE(tc.translated_text, g.subject) AS metric,\n  ROUND(AVG(g.grade_numeric)::numeric, 2)::double precision AS value\nFROM dated_grades g\nJOIN students s ON s.id = g.student_id\nLEFT JOIN translation_cache tc ON tc.source_text = g.subject AND tc.language = 'en' AND tc.context = 'subject'\nWHERE g.student_id IN ($student)\nGROUP BY 1, 2\nORDER BY 1;"
         }
-      ]
+      ],
+      "timeFrom": "1y",
+      "hideTimeOverride": false
     },
     {
       "id": 4,
