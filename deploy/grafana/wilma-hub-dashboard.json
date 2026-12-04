@@ -1,0 +1,94 @@
+{
+  "title": "Wilma Hub — Student Trends & Monthly Reports",
+  "uid": "wilma-hub-trends",
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "refresh": "15m",
+  "templating": {
+    "list": [
+      {
+        "name": "student",
+        "label": "Student",
+        "type": "query",
+        "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+        "query": "SELECT DISTINCT COALESCE(NULLIF(metadata_json->>'nickname', ''), full_name) AS __text, id AS __value FROM students WHERE active = TRUE ORDER BY 1;",
+        "includeAll": true,
+        "multi": true,
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Monthly Average Grade by Subject (4–10 Scale)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "fieldConfig": {
+        "defaults": { "min": 4, "max": 10, "decimals": 2 }
+      },
+      "targets": [
+        {
+          "format": "time_series",
+          "rawSql": "SELECT month_start AS \"time\", student_name || ' — ' || subject AS metric, avg_grade AS value FROM v_monthly_grades WHERE avg_grade IS NOT NULL AND student_id IN ($student) ORDER BY 1;"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Monthly Point-Ratio Exam Scores (%)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100 }
+      },
+      "targets": [
+        {
+          "format": "time_series",
+          "rawSql": "SELECT month_start AS \"time\", student_name || ' — ' || subject AS metric, avg_score_pct AS value FROM v_monthly_grades WHERE avg_score_pct IS NOT NULL AND student_id IN ($student) ORDER BY 1;"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "barchart",
+      "title": "Monthly Lesson Notes by Sentiment",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 8 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "targets": [
+        {
+          "format": "table",
+          "rawSql": "SELECT to_char(month_start, 'YYYY-MM') AS month, student_name || ' (' || sentiment || ')' AS series, SUM(note_count) AS notes FROM v_monthly_lesson_notes WHERE student_id IN ($student) GROUP BY 1, 2 ORDER BY 1;"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Exam Timeline & Grades",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 8 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "targets": [
+        {
+          "format": "table",
+          "rawSql": "SELECT exam_date, student_name, subject, name, grade_raw, grade_numeric, score_pct, verbal_grade_raw, is_upcoming FROM v_exam_timeline WHERE student_id IN ($student) ORDER BY exam_date DESC LIMIT 50;"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Monthly AI Coaching Reports",
+      "gridPos": { "x": 0, "y": 17, "w": 24, "h": 9 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "targets": [
+        {
+          "format": "table",
+          "rawSql": "SELECT report_month_date, student_name, language, model_used, markdown_body FROM v_monthly_reports WHERE student_id IN ($student) ORDER BY report_month_date DESC LIMIT 24;"
+        }
+      ]
+    }
+  ]
+}

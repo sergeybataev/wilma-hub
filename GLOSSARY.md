@@ -21,8 +21,12 @@ A single timed instructional session for a Student on a specific date, with subj
 _Avoid_: Class, event, timetable item, slot
 
 **Day Plan**:
-The derived operational view of a Student's school day, including first-lesson start time, last-lesson end time, next upcoming lesson, and total lesson count.
+The derived operational view of a Student's school day, combining Schedule Lessons with any active Schedule Override to provide actual first-lesson start time, last-lesson end time, location override, next upcoming lesson, and total lesson count.
 _Avoid_: Daily schedule, timetable summary
+
+**Schedule Override**:
+An exception to a Student's nominal timetable on a specific date—such as a later start time, earlier dismissal, field-trip meeting location, or no-school day—extracted from a School Message or Bulletin (or recorded manually) and layered onto the Day Plan without altering raw Wilma timetable rows.
+_Avoid_: Timetable hack, ad-hoc schedule
 
 **School Message**:
 A direct or group communication received through Wilma's messaging system for a Student, including thread replies and any embedded Event Invitation.

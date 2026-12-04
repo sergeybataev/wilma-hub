@@ -1,0 +1,245 @@
+syntax = "proto3";
+
+package wilma.v1;
+
+option go_package = "github.com/sergeybataev/wilma-hub/gen/wilma/v1;wilmav1";
+
+service SchoolService {
+  rpc ListStudents(ListStudentsRequest) returns (ListStudentsResponse);
+  rpc GetDayPlan(GetDayPlanRequest) returns (GetDayPlanResponse);
+  rpc GetSchedule(GetScheduleRequest) returns (GetScheduleResponse);
+  rpc GetSummary(GetSummaryRequest) returns (GetSummaryResponse);
+  rpc ListUpcomingExams(ListUpcomingExamsRequest) returns (ListUpcomingExamsResponse);
+  rpc ListGrades(ListGradesRequest) returns (ListGradesResponse);
+  rpc ListLessonNotes(ListLessonNotesRequest) returns (ListLessonNotesResponse);
+  rpc ListMonthlyReports(ListMonthlyReportsRequest) returns (ListMonthlyReportsResponse);
+}
+
+message StudentProto {
+  string id = 1;
+  string account_id = 2;
+  string student_number = 3;
+  string full_name = 4;
+  string display_name = 5;
+  string class_name = 6;
+  string role = 7;
+  string school_label = 8;
+  string school_address = 9;
+  string commute_tag = 10;
+  string grade_scale_hint = 11;
+  bool active = 12;
+}
+
+message ScheduleLessonProto {
+  string date = 1; // YYYY-MM-DD
+  int32 day_of_week = 2;
+  string start = 3; // HH:MM
+  string end = 4;   // HH:MM
+  string subject = 5;
+  string subject_translated = 6;
+  string subject_code = 7;
+  string teacher = 8;
+  string teacher_code = 9;
+  string room = 10;
+  int64 group_id = 11;
+  bool cancelled = 12;
+}
+
+message DayPlanProto {
+  StudentProto student = 1;
+  string date = 2;
+  bool is_school_day = 3;
+  string first_lesson_start = 4;
+  string last_lesson_end = 5;
+  ScheduleLessonProto next_lesson = 6;
+  int32 lesson_count = 7;
+  repeated ScheduleLessonProto lessons = 8;
+  int32 unacked_actionable_count = 9;
+  int32 homework_count = 10;
+  repeated ExamProto exams_today = 11;
+  bool has_schedule_override = 12;
+  string schedule_override_reason = 13;
+  string location_override = 14;
+  string schedule_override_source = 15;
+}
+
+message ExamProto {
+  string id = 1;
+  string student_id = 2;
+  string date = 3;
+  string time = 4;
+  string name = 5;
+  string subject = 6;
+  string subject_translated = 7;
+  string subject_code = 8;
+  string topic = 9;
+  string topic_translated = 10;
+  string teacher = 11;
+  string grade_raw = 12;
+  double grade_numeric = 13;
+  bool has_grade_numeric = 14;
+  double score_pct = 15;
+  bool has_score_pct = 16;
+  string grade_kind = 17;
+  string verbal_grade = 18;
+  string verbal_grade_translated = 19;
+}
+
+message CourseAssessmentProto {
+  string id = 1;
+  string student_id = 2;
+  string subject_name = 3;
+  string subject_translated = 4;
+  string course_name = 5;
+  string course_code = 6;
+  string credits = 7;
+  string completed_date = 8;
+  string grade_raw = 9;
+  double grade_numeric = 10;
+  bool has_grade_numeric = 11;
+  double score_pct = 12;
+  bool has_score_pct = 13;
+  string grade_kind = 14;
+}
+
+message LessonNoteProto {
+  string id = 1;
+  string student_id = 2;
+  string date = 3;
+  string start = 4;
+  string end = 5;
+  string subject = 6;
+  string subject_translated = 7;
+  string type_label = 8;
+  string type_label_translated = 9;
+  string type_class = 10;
+  string teacher = 11;
+  string note_raw = 12;
+  string note_translated = 13;
+  string sentiment = 14;
+  bool is_unexplained_absence = 15;
+  bool acknowledged = 16;
+}
+
+message HomeworkProto {
+  string id = 1;
+  string student_id = 2;
+  string date = 3;
+  string subject = 4;
+  string subject_translated = 5;
+  string teacher = 6;
+  string homework_raw = 7;
+  string homework_translated = 8;
+}
+
+message MessageSummaryProto {
+  string id = 1;
+  string student_id = 2;
+  int64 wilma_id = 3;
+  string sender_name = 4;
+  string sent_at = 5;
+  string subject = 6;
+  string translated_subject = 7;
+  string summary = 8;
+  string urgency = 9;
+  bool needs_reply = 10;
+  bool needs_action = 11;
+  string deadline = 12;
+  string suggested_reply_fi = 13;
+  bool acknowledged = 14;
+}
+
+message MonthlyReportProto {
+  string id = 1;
+  string student_id = 2;
+  int32 year = 3;
+  int32 month = 4;
+  string language = 5;
+  string model_used = 6;
+  string markdown_body = 7;
+  string structured_json = 8;
+  string created_at = 9;
+}
+
+message ListStudentsRequest {}
+message ListStudentsResponse {
+  repeated StudentProto students = 1;
+}
+
+message GetDayPlanRequest {
+  string student_id = 1;
+  string date = 2; // YYYY-MM-DD (default: today)
+  string language = 3;
+}
+message GetDayPlanResponse {
+  repeated DayPlanProto plans = 1;
+}
+
+message GetScheduleRequest {
+  string student_id = 1;
+  string from_date = 2;
+  string to_date = 3;
+  string language = 4;
+}
+message GetScheduleResponse {
+  repeated StudentScheduleProto schedules = 1;
+}
+message StudentScheduleProto {
+  StudentProto student = 1;
+  repeated ScheduleLessonProto lessons = 2;
+}
+
+message GetSummaryRequest {
+  string student_id = 1;
+  string date = 2;
+  string language = 3;
+}
+message GetSummaryResponse {
+  repeated StudentSummaryProto summaries = 1;
+}
+message StudentSummaryProto {
+  StudentProto student = 1;
+  DayPlanProto day_plan = 2;
+  repeated MessageSummaryProto recent_messages = 3;
+  repeated HomeworkProto recent_homework = 4;
+  repeated ExamProto upcoming_exams = 5;
+  repeated LessonNoteProto recent_notes = 6;
+}
+
+message ListUpcomingExamsRequest {
+  string student_id = 1;
+  int32 days = 2; // default 30
+  string language = 3;
+}
+message ListUpcomingExamsResponse {
+  repeated ExamProto exams = 1;
+}
+
+message ListGradesRequest {
+  string student_id = 1;
+  string since_date = 2;
+  string language = 3;
+}
+message ListGradesResponse {
+  repeated ExamProto exam_grades = 1;
+  repeated CourseAssessmentProto course_assessments = 2;
+}
+
+message ListLessonNotesRequest {
+  string student_id = 1;
+  string from_date = 2;
+  string to_date = 3;
+  string language = 4;
+}
+message ListLessonNotesResponse {
+  repeated LessonNoteProto notes = 1;
+}
+
+message ListMonthlyReportsRequest {
+  string student_id = 1;
+  string language = 2;
+  int32 limit = 3;
+}
+message ListMonthlyReportsResponse {
+  repeated MonthlyReportProto reports = 1;
+}

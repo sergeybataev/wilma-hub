@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package wilma.v1;
+
+option go_package = "github.com/sergeybataev/wilma-hub/gen/wilma/v1;wilmav1";
+
+service ConfigService {
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  rpc UpdateRuntimeConfig(UpdateRuntimeConfigRequest) returns (UpdateRuntimeConfigResponse);
+  rpc UpsertAccount(UpsertAccountRequest) returns (UpsertAccountResponse);
+  rpc UpdateStudentMetadata(UpdateStudentMetadataRequest) returns (UpdateStudentMetadataResponse);
+  rpc UpsertDeliveryTarget(UpsertDeliveryTargetRequest) returns (UpsertDeliveryTargetResponse);
+  rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse);
+}
+
+message RuntimeConfigProto {
+  repeated string languages = 1;
+  string timezone = 2;
+  bool preserve_finnish_terms = 3;
+
+  string llm_base_url = 4;
+  string llm_api_key_env = 5;
+  string decision_model = 6;
+  string flash_model = 7;
+  string translation_model = 8;
+  string thinking_model = 9;
+  bool translate_all_messages = 10;
+  string translation_prompt_extra = 11;
+  string monthly_report_prompt_extra = 12;
+
+  repeated string sync_crons = 13;
+  repeated string daily_digest_crons = 14;
+  string monthly_report_rule = 15;
+
+  bool alert_on_unexplained_absence = 16;
+  bool alert_on_same_day_schedule_change = 17;
+  bool alert_on_high_urgency_message = 18;
+  bool alert_on_new_grade = 19;
+
+  string documents_dir = 20;
+  string documents_path_template = 21;
+  bool export_bulletin_pdfs = 22;
+  bool export_printouts = 23;
+  bool export_domain_gauges = 24;
+}
+
+message WilmaAccountProto {
+  string id = 1;
+  string label = 2;
+  string base_url = 3;
+  string username = 4;
+  string password_env = 5;
+  string totp_secret_env = 6;
+  bool mark_read_on_ack = 7;
+  bool enabled = 8;
+}
+
+message StudentMetadataProto {
+  string nickname = 1;
+  string school_label = 2;
+  string school_address = 3;
+  string commute_tag = 4;
+  string grade_scale_hint = 5;
+}
+
+message DeliveryTargetProto {
+  string id = 1;
+  string kind = 2; // "telegram" | "slack"
+  string name = 3;
+  string destination_id = 4;
+  string token_env = 5;
+  string language = 6;
+  repeated string authorized_user_ids = 7;
+  repeated string student_ids = 8;
+  bool receive_daily_digest = 9;
+  bool receive_urgent_alerts = 10;
+  bool receive_monthly_reports = 11;
+  string quiet_hours_start = 12;
+  string quiet_hours_end = 13;
+  bool interactive_polling = 14;
+  bool enabled = 15;
+}
+
+message GetConfigRequest {}
+
+message GetConfigResponse {
+  int64 version = 1;
+  RuntimeConfigProto runtime = 2;
+  repeated WilmaAccountProto accounts = 3;
+  repeated DeliveryTargetProto delivery_targets = 4;
+}
+
+message UpdateRuntimeConfigRequest {
+  RuntimeConfigProto runtime = 1;
+}
+
+message UpdateRuntimeConfigResponse {
+  int64 version = 1;
+  RuntimeConfigProto runtime = 2;
+}
+
+message UpsertAccountRequest {
+  WilmaAccountProto account = 1;
+}
+
+message UpsertAccountResponse {
+  WilmaAccountProto account = 1;
+}
+
+message UpdateStudentMetadataRequest {
+  string student_id = 1;
+  StudentMetadataProto metadata = 2;
+}
+
+message UpdateStudentMetadataResponse {
+  string student_id = 1;
+  StudentMetadataProto metadata = 2;
+}
+
+message UpsertDeliveryTargetRequest {
+  DeliveryTargetProto target = 1;
+}
+
+message UpsertDeliveryTargetResponse {
+  DeliveryTargetProto target = 1;
+}
+
+message ReloadConfigRequest {}
+
+message ReloadConfigResponse {
+  int64 version = 1;
+  bool reloaded = 2;
+}

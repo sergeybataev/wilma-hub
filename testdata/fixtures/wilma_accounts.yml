@@ -1,0 +1,8 @@
+- id: acct-1
+  label: Example School
+  base_url: https://school.example.invalid
+  username: guardian@example.invalid
+  password_env: WILMA_PASSWORD_TEST
+  totp_secret_env: ""
+  mark_read_on_ack: 0
+  enabled: 1

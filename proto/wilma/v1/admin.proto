@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+package wilma.v1;
+
+option go_package = "github.com/sergeybataev/wilma-hub/gen/wilma/v1;wilmav1";
+
+service AdminService {
+  rpc TriggerSync(TriggerSyncRequest) returns (TriggerSyncResponse);
+  rpc TriggerDigest(TriggerDigestRequest) returns (TriggerDigestResponse);
+  rpc TriggerMonthlyReport(TriggerMonthlyReportRequest) returns (TriggerMonthlyReportResponse);
+  rpc Reanalyze(ReanalyzeRequest) returns (ReanalyzeResponse);
+  rpc AcknowledgeItem(AcknowledgeItemRequest) returns (AcknowledgeItemResponse);
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+message TriggerSyncRequest {
+  string account_id = 1;
+  string student_id = 2;
+  // "incremental" (default), "backfill", or "custom"
+  string profile = 3;
+  // Optional subset when profile == "custom": schedule, messages, bulletins, exams, gradebook, homework, lesson_notes, printouts
+  repeated string entities = 4;
+  // Optional ISO date YYYY-MM-DD bounds for historical backfills (exams, lesson_notes, schedule)
+  string from_date = 5;
+  string to_date = 6;
+  // If true, run screening + analysis + urgent alerts immediately after fetch
+  bool run_intelligence = 7;
+}
+
+message TriggerSyncResponse {
+  int32 accounts_synced = 1;
+  int32 students_synced = 2;
+  int32 new_messages = 3;
+  int32 new_bulletins = 4;
+  int32 new_exams = 5;
+  int32 new_grades = 6;
+  int32 new_lesson_notes = 7;
+  int32 new_homework = 8;
+  int32 documents_exported = 9;
+  int32 urgent_alerts_sent = 10;
+  repeated string warnings = 11;
+}
+
+message TriggerDigestRequest {
+  string date = 1; // YYYY-MM-DD (default: today in configured timezone)
+  string student_id = 2;
+  string target_id = 3;
+  bool dry_run = 4;
+  // When true, include items even if already marked digest_sent (useful for manual re-sends)
+  bool force = 5;
+}
+
+message TriggerDigestResponse {
+  int32 targets_delivered = 1;
+  int32 items_included = 2;
+  repeated DigestPreview previews = 3;
+}
+
+message DigestPreview {
+  string target_id = 1;
+  string language = 2;
+  string rendered_text = 3;
+}
+
+message TriggerMonthlyReportRequest {
+  int32 year = 1;
+  int32 month = 2; // 1-12
+  string student_id = 3;
+  string language = 4;
+  bool dry_run = 5;
+  bool force = 6;
+}
+
+message TriggerMonthlyReportResponse {
+  int32 reports_generated = 1;
+  int32 targets_delivered = 2;
+  repeated MonthlyReportSummary reports = 3;
+}
+
+message MonthlyReportSummary {
+  string student_id = 1;
+  string student_name = 2;
+  int32 year = 3;
+  int32 month = 4;
+  string language = 5;
+  string model_used = 6;
+  string markdown_body = 7;
+}
+
+message ReanalyzeRequest {
+  // "messages", "bulletins", "lesson_notes", "exams", "homework", or "all"
+  string kind = 1;
+  string since_date = 2; // YYYY-MM-DD
+  repeated string languages = 3;
+  bool force_rescreen = 4;
+  bool force_reanalyze = 5;
+}
+
+message ReanalyzeResponse {
+  int32 screened_count = 1;
+  int32 analyzed_count = 2;
+}
+
+message AcknowledgeItemRequest {
+  // "message", "bulletin", "lesson_note"
+  string item_kind = 1;
+  string item_id = 2;
+  string actor = 3;
+}
+
+message AcknowledgeItemResponse {
+  bool acknowledged = 1;
+  bool marked_read_in_wilma = 2;
+  string acknowledged_at = 3;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  string version = 1;
+  int64 config_version = 2;
+  string timezone = 3;
+  repeated string languages = 4;
+  int32 accounts_count = 5;
+  int32 students_count = 6;
+  int32 targets_count = 7;
+  int32 pending_screen_count = 8;
+  int32 pending_analyze_count = 9;
+  int32 unacked_actionable_count = 10;
+  string last_sync_at = 11;
+  string next_sync_at = 12;
+  string next_digest_at = 13;
+  string next_monthly_report_at = 14;
+}

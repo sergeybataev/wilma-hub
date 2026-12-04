@@ -1,0 +1,55 @@
+# Sanitized bootstrap example for wilma-hub (zero PII, secrets referenced by env var name only).
+runtime:
+  languages:
+    - en
+  timezone: Europe/Helsinki
+  preserve_finnish_terms: true
+  llm_base_url: http://litellm:4000/v1
+  llm_api_key_env: LLM_API_KEY
+  decision_model: gemini-3.5-flash-lite
+  flash_model: gemini-3.8-flash
+  translation_model: ""
+  thinking_model: gemini-4-argon
+  translate_all_messages: true
+  sync_crons:
+    - "*/30 6-21 * * *"
+    - "0 2 * * *"
+  daily_digest_crons:
+    - "30 18 * * *"
+  monthly_report_rule: "day-1 09:00"
+  alert_on_unexplained_absence: true
+  alert_on_same_day_schedule_change: true
+  alert_on_high_urgency_message: true
+  alert_on_new_grade: false
+  documents_dir: ""
+  documents_path_template: "{student_slug}/{date}_{kind}_{title_slug}.pdf"
+  export_bulletin_pdfs: true
+  export_printouts: true
+  export_domain_gauges: true
+
+accounts:
+  - id: primary-school
+    label: Municipal Wilma
+    base_url_env: WILMA_TENANT
+    username_env: WILMA_USERNAME
+    password_env: WILMA_PASSWORD
+    totp_secret_env: WILMA_TOTP_SECRET
+    mark_read_on_ack: false
+    enabled: true
+
+delivery_targets:
+  - id: household-telegram
+    kind: telegram
+    name: Household Chat
+    destination_id: "123456789"
+    token_env: TELEGRAM_BOT_TOKEN
+    language: en
+    authorized_user_ids:
+      - "123456789"
+    receive_daily_digest: true
+    receive_urgent_alerts: true
+    receive_monthly_reports: true
+    quiet_hours_start: "22:00"
+    quiet_hours_end: "07:00"
+    interactive_polling: true
+    enabled: true
