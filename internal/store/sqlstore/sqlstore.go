@@ -2050,6 +2050,40 @@ func (s *DBStore) BuildMonthlyInput(ctx context.Context, studentID string, year 
 		v := priorAvg.Float64
 		in.PriorMonthAvg = &v
 	}
+
+	// Load up to 6 prior monthly reports (strictly before target year/month) for longitudinal trend comparison.
+	pRows, err := s.db.QueryContext(ctx, s.q(`
+		SELECT report_year, report_month, structured_json
+		FROM monthly_reports
+		WHERE student_id = ? AND language = ?
+		  AND (report_year < ? OR (report_year = ? AND report_month < ?))
+		ORDER BY report_year DESC, report_month DESC LIMIT 6`),
+		studentID, language, year, year, int(month))
+	if err == nil {
+		for pRows.Next() {
+			var py, pm int
+			var raw string
+			if pRows.Scan(&py, &pm, &raw) != nil {
+				continue
+			}
+			var parsed struct {
+				OverallTrajectory       string   `json:"overall_trajectory"`
+				Strengths               []string `json:"strengths"`
+				WatchOuts               []string `json:"watch_outs"`
+				GuardianRecommendations []string `json:"guardian_recommendations"`
+			}
+			_ = json.Unmarshal([]byte(raw), &parsed)
+			in.PriorMonthlyReports = append(in.PriorMonthlyReports, store.PriorMonthlySummary{
+				Year:                    py,
+				Month:                   time.Month(pm),
+				OverallTrajectory:       parsed.OverallTrajectory,
+				Strengths:               parsed.Strengths,
+				WatchOuts:               parsed.WatchOuts,
+				GuardianRecommendations: parsed.GuardianRecommendations,
+			})
+		}
+		pRows.Close()
+	}
 	return in, nil
 }
 

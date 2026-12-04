@@ -110,4 +110,25 @@ func TestSQLiteStore_GooseFixturesAndLiveConfig(t *testing.T) {
 	if err != nil || planIT.Lessons[0].SubjectTranslated != "Matematica" {
 		t.Fatalf("unexpected IT day plan: %+v err=%v", planIT, err)
 	}
+
+	// Verify BuildMonthlyInput loads prior monthly reports for longitudinal trend comparison.
+	if err := st.SaveMonthlyReport(ctx, store.MonthlyReport{
+		StudentID:      "acct-1:10001",
+		Year:           2026,
+		Month:          time.November,
+		Language:       "en",
+		ModelUsed:      "gemini-4-hydrogen",
+		MarkdownBody:   "# Nov report",
+		StructuredJSON: `{"overall_trajectory":"improving","strengths":["Math"],"watch_outs":["Reading speed"],"guardian_recommendations":["Read 15 min/day"]}`,
+		CreatedAt:      time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mi, err := st.BuildMonthlyInput(ctx, "acct-1:10001", 2026, time.December, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mi.PriorMonthlyReports) != 1 || mi.PriorMonthlyReports[0].OverallTrajectory != "improving" || len(mi.PriorMonthlyReports[0].WatchOuts) != 1 {
+		t.Fatalf("expected 1 prior monthly report in MonthlyInput, got %+v", mi.PriorMonthlyReports)
+	}
 }

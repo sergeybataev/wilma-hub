@@ -346,10 +346,12 @@ func (c *OpenAICompatClient) GenerateMonthlyReport(ctx context.Context, cfg conf
 	}
 	sys := fmt.Sprintf(`You are an insightful Finnish education coach writing a monthly school progress report for parents in language %q.
 Analyze grades (4-10 scale and/or point ratios and verbal assessments), exam performance, lesson notes, attendance, homework cadence, and teacher messages.
+If prior_monthly_reports are provided, explicitly compare longitudinal trends across months (progress on previous watch-outs, recurring strengths, and follow-up on prior recommendations).
+When referencing Finnish school terms or subject/exam names, put the Finnish original in parentheses after the translation.
 Be constructive, specific, and concise.%s
 Return STRICT JSON only:
 {
-  "markdown_report": "Well-structured Markdown report with headings: Overview, Academic Performance, Classroom & Attendance, Strengths, Watch-Outs, Action Plan for Next Month",
+  "markdown_report": "Well-structured Markdown report with headings: Overview, Academic Performance, Longitudinal Trends, Classroom & Attendance, Strengths, Watch-Outs, Action Plan for Next Month",
   "overall_trajectory": "improving|steady|needs_attention|insufficient_data",
   "strengths": ["..."],
   "watch_outs": ["..."],
@@ -392,27 +394,29 @@ Return STRICT JSON only:
 		NeedsAction bool   `json:"needs_action,omitempty"`
 	}
 	payload := struct {
-		Student           string           `json:"student"`
-		Class             string           `json:"class,omitempty"`
-		School            string           `json:"school,omitempty"`
-		Year              int              `json:"year"`
-		Month             int              `json:"month"`
-		Language          string           `json:"language"`
-		HomeworkCount     int              `json:"homework_count"`
-		PriorMonthAvg     *float64         `json:"prior_month_avg,omitempty"`
-		Exams             []compactExam    `json:"exams"`
-		CourseAssessments []compactCourse  `json:"recent_course_assessments,omitempty"`
-		LessonNotes       []compactNote    `json:"lesson_notes,omitempty"`
-		Messages          []compactMessage `json:"messages,omitempty"`
+		Student             string                      `json:"student"`
+		Class               string                      `json:"class,omitempty"`
+		School              string                      `json:"school,omitempty"`
+		Year                int                         `json:"year"`
+		Month               int                         `json:"month"`
+		Language            string                      `json:"language"`
+		HomeworkCount       int                         `json:"homework_count"`
+		PriorMonthAvg       *float64                    `json:"prior_month_avg,omitempty"`
+		PriorMonthlyReports []store.PriorMonthlySummary `json:"prior_monthly_reports,omitempty"`
+		Exams               []compactExam               `json:"exams"`
+		CourseAssessments   []compactCourse             `json:"recent_course_assessments,omitempty"`
+		LessonNotes         []compactNote               `json:"lesson_notes,omitempty"`
+		Messages            []compactMessage            `json:"messages,omitempty"`
 	}{
-		Student:       input.Student.DisplayName(),
-		Class:         input.Student.ClassName,
-		School:        input.Student.Metadata.SchoolLabel,
-		Year:          input.Year,
-		Month:         int(input.Month),
-		Language:      input.Language,
-		HomeworkCount: input.HomeworkCount,
-		PriorMonthAvg: input.PriorMonthAvg,
+		Student:             input.Student.DisplayName(),
+		Class:               input.Student.ClassName,
+		School:              input.Student.Metadata.SchoolLabel,
+		Year:                input.Year,
+		Month:               int(input.Month),
+		Language:            input.Language,
+		HomeworkCount:       input.HomeworkCount,
+		PriorMonthAvg:       input.PriorMonthAvg,
+		PriorMonthlyReports: input.PriorMonthlyReports,
 	}
 	for _, ex := range input.Exams {
 		subj := ex.Subject

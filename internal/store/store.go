@@ -412,18 +412,29 @@ type AcknowledgedItemInfo struct {
 	AcknowledgedAt time.Time
 }
 
+// PriorMonthlySummary is a compact structured snapshot of an earlier MonthlyReport for longitudinal trend analysis.
+type PriorMonthlySummary struct {
+	Year                    int        `json:"year"`
+	Month                   time.Month `json:"month"`
+	OverallTrajectory       string     `json:"overall_trajectory,omitempty"`
+	Strengths               []string   `json:"strengths,omitempty"`
+	WatchOuts               []string   `json:"watch_outs,omitempty"`
+	GuardianRecommendations []string   `json:"guardian_recommendations,omitempty"`
+}
+
 // MonthlyInput aggregates one calendar month of records for a Student's Thinking-model report.
 type MonthlyInput struct {
-	Student           Student
-	Year              int
-	Month             time.Month
-	Language          string
-	Exams             []ExamView
-	CourseAssessments []CourseAssessment
-	LessonNotes       []LessonNoteView
-	Messages          []MessageView
-	HomeworkCount     int
-	PriorMonthAvg     *float64
+	Student             Student
+	Year                int
+	Month               time.Month
+	Language            string
+	Exams               []ExamView
+	CourseAssessments   []CourseAssessment
+	LessonNotes         []LessonNoteView
+	Messages            []MessageView
+	HomeworkCount       int
+	PriorMonthAvg       *float64
+	PriorMonthlyReports []PriorMonthlySummary
 }
 
 // MonthlyReport is a persisted longitudinal Thinking-model report.
