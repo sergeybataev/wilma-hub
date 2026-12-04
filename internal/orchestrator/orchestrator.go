@@ -536,8 +536,20 @@ func (o *Orchestrator) RunIntelligence(ctx context.Context, limit int) (screened
 	}
 	cfg, _ := o.RuntimeConfig()
 
-	// 1. Translate uncached recurring subject/lesson-note labels in batch first so schedules/exams get localized immediately.
-	missingLabels, err := o.store.ListUntranslatedLabels(ctx, cfg.Languages)
+	// 1. Translate uncached recurring subject/lesson-note labels in batch first so schedules/exams/Grafana get localized immediately.
+	// Always include "en" for English dashboards/APIs alongside configured household languages.
+	labelLangs := append([]string(nil), cfg.Languages...)
+	hasEN := false
+	for _, l := range labelLangs {
+		if strings.EqualFold(l, "en") {
+			hasEN = true
+			break
+		}
+	}
+	if !hasEN {
+		labelLangs = append(labelLangs, "en")
+	}
+	missingLabels, err := o.store.ListUntranslatedLabels(ctx, labelLangs)
 	if err == nil && len(missingLabels) > 0 {
 		t0 := time.Now()
 		entries, usage, lErr := o.llm.TranslateLabels(ctx, cfg, missingLabels)

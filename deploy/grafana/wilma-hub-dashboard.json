@@ -1,92 +1,1724 @@
 {
-  "title": "Wilma Hub — Student Trends & Monthly Reports",
   "uid": "wilma-hub-trends",
+  "title": "Wilma Hub — Student Trends, Attendance & Reports",
   "schemaVersion": 39,
-  "timezone": "browser",
+  "version": 2,
   "refresh": "15m",
+  "time": {
+    "from": "now-1y",
+    "to": "now"
+  },
+  "tags": [
+    "wilma",
+    "education",
+    "family"
+  ],
   "templating": {
     "list": [
       {
         "name": "student",
         "label": "Student",
         "type": "query",
-        "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "wilma-hub-pg"
+        },
         "query": "SELECT DISTINCT COALESCE(NULLIF(metadata_json->>'nickname', ''), full_name) AS __text, id AS __value FROM students WHERE active = TRUE ORDER BY 1;",
-        "includeAll": true,
         "multi": true,
-        "refresh": 1
+        "includeAll": true,
+        "refresh": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "note_type",
+        "label": "Lesson Note Filter",
+        "type": "custom",
+        "query": "All,Absences & Late,Unresolved Only,Tasks & Behavior,Positive Only",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "All"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "All"
+          },
+          {
+            "selected": false,
+            "text": "Absences & Late",
+            "value": "Absences & Late"
+          },
+          {
+            "selected": false,
+            "text": "Unresolved Only",
+            "value": "Unresolved Only"
+          },
+          {
+            "selected": false,
+            "text": "Tasks & Behavior",
+            "value": "Tasks & Behavior"
+          },
+          {
+            "selected": false,
+            "text": "Positive Only",
+            "value": "Positive Only"
+          }
+        ]
       }
     ]
   },
   "panels": [
     {
-      "id": 1,
-      "type": "timeseries",
-      "title": "Monthly Average Grade by Subject (4–10 Scale)",
-      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
-      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "id": 10,
+      "title": "Lesson Notes — Wilma Calendar Matrix (Date × Lesson Hour)",
+      "description": "Color-coded by Wilma lesson-note category (Red=Unsolved absence, Orange=Late, Dark Green=Health, Light Green=Cleared, Blue=Studying elsewhere, Yellow=Great!/Positive, Grey=Tasks/Equipment/Behavior, Mauve=Info). Use the time picker for Month/Quarter/Year view and Lesson Note Filter above.",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 12
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": true,
+          "reducer": [
+            "sum"
+          ],
+          "fields": [
+            "Total"
+          ]
+        }
+      },
       "fieldConfig": {
-        "defaults": { "min": 4, "max": 10, "decimals": 2 }
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Date"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Day"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 55
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Student"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Comments"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 360
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "08"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "09"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "10"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "11"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "12"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "13"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "14"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "15+"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH classified AS (\n  SELECT\n    ln.note_date,\n    to_char(ln.note_date, 'Dy') AS day_name,\n    COALESCE(NULLIF(s.metadata_json->>'nickname', ''), s.full_name) AS student_name,\n    substring(ln.start_time from 1 for 2) AS hr,\n    ln.start_time,\n    COALESCE(tc_subj.translated_text, ln.subject) AS subj_en,\n    COALESCE(NULLIF(it.translated_body, ''), NULLIF(ln.note_raw, '')) AS note_txt,\n    CASE\n  WHEN ln.type_class = 'at-tp87' OR ln.type_label ILIKE 'Selvittämätön poissaolo%' THEN 'Unsolved absence'\n  WHEN ln.type_class = 'at-tp90' OR ln.type_label ILIKE 'Myöhästyminen%' THEN 'Late'\n  WHEN ln.type_class = 'at-tp83' OR ln.type_label ILIKE 'Terveydellinen syy%' OR ln.type_label ILIKE 'Sairaus%' THEN 'Health reason'\n  WHEN ln.type_class = 'at-tp85' OR ln.type_label ILIKE 'Muu selvitetty%' THEN 'Cleared absence'\n  WHEN ln.type_class = 'at-tp84' OR ln.type_label ILIKE 'Ennalta anottu%' THEN 'Pre-applied leave'\n  WHEN ln.type_class = 'at-tp86' OR ln.type_label ILIKE 'Luvaton%' THEN 'Unauthorized absence'\n  WHEN ln.type_class = 'at-tp89' OR ln.type_label ILIKE 'Opiskelu muualla%' THEN 'Studying elsewhere'\n  WHEN ln.type_class = 'at-tp88' OR ln.type_label ILIKE 'Muu koulutyö%' THEN 'Other school work'\n  WHEN ln.type_class = 'at-tp11' OR ln.type_label ILIKE 'Tiedoksi%' THEN 'Information'\n  WHEN ln.type_class = 'at-tp53' OR ln.type_label ILIKE 'Hyvä%' THEN 'Great!'\n  WHEN ln.type_class IN ('at-tp46','at-tp47','at-tp48','at-tp49','at-tp50','at-tp51','at-tp52') OR ln.sentiment = 'positive' THEN 'Positive'\n  WHEN ln.type_class = 'at-tp58' OR ln.type_label ILIKE '%tehtäviä tekemättä%' THEN 'Incomplete tasks'\n  WHEN ln.type_class = 'at-tp57' OR ln.type_label ILIKE '%puuttui%' THEN 'Missing equipment'\n  WHEN ln.type_class IN ('at-tp54','at-tp55','at-tp56') THEN 'Behavior'\n  ELSE COALESCE(tc.translated_text, ln.type_label)\nEND AS note_type,\n    CASE\n      WHEN ln.type_class = 'at-tp87' OR ln.type_label ILIKE 'Selvittämätön poissaolo%' THEN 100\n      WHEN ln.type_class = 'at-tp86' OR ln.type_label ILIKE 'Luvaton%' THEN 95\n      WHEN ln.type_class = 'at-tp90' OR ln.type_label ILIKE 'Myöhästyminen%' THEN 90\n      WHEN ln.type_class = 'at-tp83' OR ln.type_label ILIKE 'Terveydellinen syy%' THEN 80\n      WHEN ln.type_class = 'at-tp85' OR ln.type_label ILIKE 'Muu selvitetty%' THEN 75\n      WHEN ln.type_class IN ('at-tp54','at-tp55','at-tp56','at-tp57','at-tp58') THEN 65\n      WHEN ln.type_class = 'at-tp11' THEN 50\n      WHEN ln.type_class IN ('at-tp84','at-tp88','at-tp89') THEN 40\n      ELSE 20\n    END AS sev\n  FROM lesson_notes ln\n  JOIN students s ON s.id = ln.student_id\n  LEFT JOIN translation_cache tc ON tc.source_text = ln.type_label AND tc.language = 'en' AND tc.context = 'lesson_note_type'\n  LEFT JOIN translation_cache tc_subj ON tc_subj.source_text = ln.subject AND tc_subj.language = 'en' AND tc_subj.context = 'subject'\n  LEFT JOIN item_translations it ON it.item_kind = 'lesson_note' AND it.item_id = ln.id AND it.language = 'en'\n  WHERE ln.student_id IN ($student)\n    AND ln.note_date >= $__timeFrom()::date\n    AND ln.note_date <= $__timeTo()::date\n),\nfiltered AS (\n  SELECT * FROM classified\n  WHERE ('$note_type' = 'All')\n     OR ('$note_type' = 'Absences & Late' AND note_type IN ('Unsolved absence','Late','Health reason','Cleared absence','Pre-applied leave','Unauthorized absence'))\n     OR ('$note_type' = 'Unresolved Only' AND note_type = 'Unsolved absence')\n     OR ('$note_type' = 'Tasks & Behavior' AND note_type IN ('Incomplete tasks','Missing equipment','Behavior'))\n     OR ('$note_type' = 'Positive Only' AND note_type IN ('Great!','Positive'))\n),\nper_hour AS (\n  SELECT DISTINCT ON (note_date, student_name, CASE WHEN hr >= '15' THEN '15+' ELSE hr END)\n    note_date, day_name, student_name,\n    CASE WHEN hr >= '15' THEN '15+' ELSE hr END AS slot,\n    note_type\n  FROM filtered\n  ORDER BY note_date, student_name, CASE WHEN hr >= '15' THEN '15+' ELSE hr END, sev DESC\n),\ncomments AS (\n  SELECT\n    note_date, student_name,\n    COUNT(*) AS total_notes,\n    string_agg(DISTINCT NULLIF(trim(concat_ws(' ', start_time, NULLIF(subj_en, ''), NULLIF(note_txt, ''))), ''), ' | ') AS comments_txt\n  FROM filtered\n  GROUP BY note_date, student_name\n)\nSELECT\n  to_char(c.note_date, 'YYYY-MM-DD') AS \"Date\",\n  to_char(c.note_date, 'Dy') AS \"Day\",\n  c.student_name AS \"Student\",\n  MAX(CASE WHEN p.slot = '08' THEN p.note_type END) AS \"08\",\n  MAX(CASE WHEN p.slot = '09' THEN p.note_type END) AS \"09\",\n  MAX(CASE WHEN p.slot = '10' THEN p.note_type END) AS \"10\",\n  MAX(CASE WHEN p.slot = '11' THEN p.note_type END) AS \"11\",\n  MAX(CASE WHEN p.slot = '12' THEN p.note_type END) AS \"12\",\n  MAX(CASE WHEN p.slot = '13' THEN p.note_type END) AS \"13\",\n  MAX(CASE WHEN p.slot = '14' THEN p.note_type END) AS \"14\",\n  MAX(CASE WHEN p.slot = '15+' THEN p.note_type END) AS \"15+\",\n  c.total_notes AS \"Total\",\n  c.comments_txt AS \"Comments\"\nFROM comments c\nLEFT JOIN per_hour p ON p.note_date = c.note_date AND p.student_name = c.student_name\nGROUP BY c.note_date, c.student_name, c.total_notes, c.comments_txt\nORDER BY c.note_date DESC, c.student_name ASC;"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Monthly Lesson Notes by Category",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 8
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": 0,
+            "fillOpacity": 85,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unsolved absence"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c84220"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Late"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e69538"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Health reason"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2f7d22"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cleared absence"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#64c75e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pre-applied leave"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9be038"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unauthorized absence"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c94ce0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Studying elsewhere"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5cb6e5"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other school work"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7b8c42"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Information"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a88396"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Great!"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d4c328"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Positive"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e3d44f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incomplete tasks"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7a8088"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Missing equipment"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#686e75"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Behavior"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#525860"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
           "format": "time_series",
-          "rawSql": "SELECT month_start AS \"time\", student_name || ' — ' || subject AS metric, avg_grade AS value FROM v_monthly_grades WHERE avg_grade IS NOT NULL AND student_id IN ($student) ORDER BY 1;"
+          "rawQuery": true,
+          "rawSql": "SELECT\n  date_trunc('month', ln.note_date)::timestamptz AS \"time\",\n  CASE\n  WHEN ln.type_class = 'at-tp87' OR ln.type_label ILIKE 'Selvittämätön poissaolo%' THEN 'Unsolved absence'\n  WHEN ln.type_class = 'at-tp90' OR ln.type_label ILIKE 'Myöhästyminen%' THEN 'Late'\n  WHEN ln.type_class = 'at-tp83' OR ln.type_label ILIKE 'Terveydellinen syy%' OR ln.type_label ILIKE 'Sairaus%' THEN 'Health reason'\n  WHEN ln.type_class = 'at-tp85' OR ln.type_label ILIKE 'Muu selvitetty%' THEN 'Cleared absence'\n  WHEN ln.type_class = 'at-tp84' OR ln.type_label ILIKE 'Ennalta anottu%' THEN 'Pre-applied leave'\n  WHEN ln.type_class = 'at-tp86' OR ln.type_label ILIKE 'Luvaton%' THEN 'Unauthorized absence'\n  WHEN ln.type_class = 'at-tp89' OR ln.type_label ILIKE 'Opiskelu muualla%' THEN 'Studying elsewhere'\n  WHEN ln.type_class = 'at-tp88' OR ln.type_label ILIKE 'Muu koulutyö%' THEN 'Other school work'\n  WHEN ln.type_class = 'at-tp11' OR ln.type_label ILIKE 'Tiedoksi%' THEN 'Information'\n  WHEN ln.type_class = 'at-tp53' OR ln.type_label ILIKE 'Hyvä%' THEN 'Great!'\n  WHEN ln.type_class IN ('at-tp46','at-tp47','at-tp48','at-tp49','at-tp50','at-tp51','at-tp52') OR ln.sentiment = 'positive' THEN 'Positive'\n  WHEN ln.type_class = 'at-tp58' OR ln.type_label ILIKE '%tehtäviä tekemättä%' THEN 'Incomplete tasks'\n  WHEN ln.type_class = 'at-tp57' OR ln.type_label ILIKE '%puuttui%' THEN 'Missing equipment'\n  WHEN ln.type_class IN ('at-tp54','at-tp55','at-tp56') THEN 'Behavior'\n  ELSE COALESCE(tc.translated_text, ln.type_label)\nEND AS metric,\n  COUNT(*)::double precision AS value\nFROM lesson_notes ln\nLEFT JOIN translation_cache tc ON tc.source_text = ln.type_label AND tc.language = 'en' AND tc.context = 'lesson_note_type'\nWHERE ln.student_id IN ($student)\n  AND ln.note_date >= $__timeFrom()::date\n  AND ln.note_date <= $__timeTo()::date\nGROUP BY 1, 2\nORDER BY 1, 2;"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Lesson Notes Breakdown (Selected Period)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "options": {
+        "displayMode": "lcd",
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unsolved absence"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c84220"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Late"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e69538"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Health reason"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2f7d22"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cleared absence"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#64c75e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pre-applied leave"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9be038"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unauthorized absence"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c94ce0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Studying elsewhere"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5cb6e5"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other school work"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7b8c42"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Information"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a88396"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Great!"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d4c328"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Positive"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e3d44f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incomplete tasks"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7a8088"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Missing equipment"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#686e75"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Behavior"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#525860"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  CASE\n  WHEN ln.type_class = 'at-tp87' OR ln.type_label ILIKE 'Selvittämätön poissaolo%' THEN 'Unsolved absence'\n  WHEN ln.type_class = 'at-tp90' OR ln.type_label ILIKE 'Myöhästyminen%' THEN 'Late'\n  WHEN ln.type_class = 'at-tp83' OR ln.type_label ILIKE 'Terveydellinen syy%' OR ln.type_label ILIKE 'Sairaus%' THEN 'Health reason'\n  WHEN ln.type_class = 'at-tp85' OR ln.type_label ILIKE 'Muu selvitetty%' THEN 'Cleared absence'\n  WHEN ln.type_class = 'at-tp84' OR ln.type_label ILIKE 'Ennalta anottu%' THEN 'Pre-applied leave'\n  WHEN ln.type_class = 'at-tp86' OR ln.type_label ILIKE 'Luvaton%' THEN 'Unauthorized absence'\n  WHEN ln.type_class = 'at-tp89' OR ln.type_label ILIKE 'Opiskelu muualla%' THEN 'Studying elsewhere'\n  WHEN ln.type_class = 'at-tp88' OR ln.type_label ILIKE 'Muu koulutyö%' THEN 'Other school work'\n  WHEN ln.type_class = 'at-tp11' OR ln.type_label ILIKE 'Tiedoksi%' THEN 'Information'\n  WHEN ln.type_class = 'at-tp53' OR ln.type_label ILIKE 'Hyvä%' THEN 'Great!'\n  WHEN ln.type_class IN ('at-tp46','at-tp47','at-tp48','at-tp49','at-tp50','at-tp51','at-tp52') OR ln.sentiment = 'positive' THEN 'Positive'\n  WHEN ln.type_class = 'at-tp58' OR ln.type_label ILIKE '%tehtäviä tekemättä%' THEN 'Incomplete tasks'\n  WHEN ln.type_class = 'at-tp57' OR ln.type_label ILIKE '%puuttui%' THEN 'Missing equipment'\n  WHEN ln.type_class IN ('at-tp54','at-tp55','at-tp56') THEN 'Behavior'\n  ELSE COALESCE(tc.translated_text, ln.type_label)\nEND AS \"Category\",\n  COUNT(*) AS \"Count\"\nFROM lesson_notes ln\nLEFT JOIN translation_cache tc ON tc.source_text = ln.type_label AND tc.language = 'en' AND tc.context = 'lesson_note_type'\nWHERE ln.student_id IN ($student)\n  AND ln.note_date >= $__timeFrom()::date\n  AND ln.note_date <= $__timeTo()::date\nGROUP BY 1\nORDER BY 2 DESC;"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "title": "Overall Monthly Average Grade (4–10 Scale)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 10,
+        "h": 8
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 4,
+          "max": 10,
+          "decimals": 2,
+          "custom": {
+            "lineWidth": 2,
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 6
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  month_start::timestamptz AS \"time\",\n  student_name AS metric,\n  ROUND(AVG(avg_grade)::numeric, 2)::double precision AS value\nFROM v_monthly_grades\nWHERE avg_grade IS NOT NULL\n  AND student_id IN ($student)\n  AND month_start >= date_trunc('month', $__timeFrom()::date)\n  AND month_start <= $__timeTo()::date\nGROUP BY 1, 2\nORDER BY 1;"
         }
       ]
     },
     {
       "id": 2,
+      "title": "Monthly Average Grade by Subject (English, 4–10 Scale)",
       "type": "timeseries",
-      "title": "Monthly Point-Ratio Exam Scores (%)",
-      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
-      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 20,
+        "w": 14,
+        "h": 8
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
       "fieldConfig": {
-        "defaults": { "unit": "percent", "min": 0, "max": 100 }
+        "defaults": {
+          "min": 4,
+          "max": 10,
+          "decimals": 2,
+          "custom": {
+            "lineWidth": 2,
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 5
+          }
+        }
       },
       "targets": [
         {
+          "refId": "A",
           "format": "time_series",
-          "rawSql": "SELECT month_start AS \"time\", student_name || ' — ' || subject AS metric, avg_score_pct AS value FROM v_monthly_grades WHERE avg_score_pct IS NOT NULL AND student_id IN ($student) ORDER BY 1;"
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "type": "barchart",
-      "title": "Monthly Lesson Notes by Sentiment",
-      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 8 },
-      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
-      "targets": [
-        {
-          "format": "table",
-          "rawSql": "SELECT to_char(month_start, 'YYYY-MM') AS month, student_name || ' (' || sentiment || ')' AS series, SUM(note_count) AS notes FROM v_monthly_lesson_notes WHERE student_id IN ($student) GROUP BY 1, 2 ORDER BY 1;"
+          "rawQuery": true,
+          "rawSql": "SELECT\n  g.month_start::timestamptz AS \"time\",\n  g.student_name || ' — ' || COALESCE(tc.translated_text, g.subject) AS metric,\n  ROUND(AVG(g.avg_grade)::numeric, 2)::double precision AS value\nFROM v_monthly_grades g\nLEFT JOIN translation_cache tc ON tc.source_text = g.subject AND tc.language = 'en' AND tc.context = 'subject'\nWHERE g.avg_grade IS NOT NULL\n  AND g.student_id IN ($student)\n  AND g.month_start >= date_trunc('month', $__timeFrom()::date)\n  AND g.month_start <= $__timeTo()::date\nGROUP BY 1, 2\nORDER BY 1;"
         }
       ]
     },
     {
       "id": 4,
+      "title": "Exam Timeline & Grades (English Subjects)",
       "type": "table",
-      "title": "Exam Timeline & Grades",
-      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 8 },
-      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Date"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Grade"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Numeric"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Score %"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Upcoming"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
       "targets": [
         {
+          "refId": "A",
           "format": "table",
-          "rawSql": "SELECT exam_date, student_name, subject, name, grade_raw, grade_numeric, score_pct, verbal_grade_raw, is_upcoming FROM v_exam_timeline WHERE student_id IN ($student) ORDER BY exam_date DESC LIMIT 50;"
+          "rawQuery": true,
+          "rawSql": "SELECT\n  to_char(e.exam_date, 'YYYY-MM-DD') AS \"Date\",\n  e.student_name AS \"Student\",\n  COALESCE(tc.translated_text, e.subject) || CASE WHEN tc.translated_text IS NOT NULL AND tc.translated_text <> e.subject THEN ' (' || e.subject || ')' ELSE '' END AS \"Subject\",\n  e.name AS \"Exam\",\n  e.grade_raw AS \"Grade\",\n  e.grade_numeric AS \"Numeric\",\n  e.score_pct AS \"Score %\",\n  e.verbal_grade_raw AS \"Verbal Feedback\",\n  e.is_upcoming AS \"Upcoming\"\nFROM v_exam_timeline e\nLEFT JOIN translation_cache tc ON tc.source_text = e.subject AND tc.language = 'en' AND tc.context = 'subject'\nWHERE e.student_id IN ($student)\n  AND (e.is_upcoming = TRUE OR (e.exam_date >= $__timeFrom()::date AND e.exam_date <= $__timeTo()::date))\nORDER BY e.exam_date DESC\nLIMIT 200;"
         }
       ]
     },
     {
       "id": 5,
-      "type": "table",
       "title": "Monthly AI Coaching Reports",
-      "gridPos": { "x": 0, "y": 17, "w": 24, "h": 9 },
-      "datasource": { "type": "grafana-postgresql-datasource", "uid": "wilma-hub-pg" },
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Month"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Student"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lang"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trajectory"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Report"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          }
+        ]
+      },
       "targets": [
         {
+          "refId": "A",
           "format": "table",
-          "rawSql": "SELECT report_month_date, student_name, language, model_used, markdown_body FROM v_monthly_reports WHERE student_id IN ($student) ORDER BY report_month_date DESC LIMIT 24;"
+          "rawQuery": true,
+          "rawSql": "SELECT\n  to_char(r.report_month_date, 'YYYY-MM') AS \"Month\",\n  r.student_name AS \"Student\",\n  r.language AS \"Lang\",\n  COALESCE(m.structured_json::jsonb->>'overall_trajectory', '') AS \"Trajectory\",\n  r.model_used AS \"Model\",\n  r.markdown_body AS \"Report\"\nFROM v_monthly_reports r\nJOIN monthly_reports m ON m.id = r.id\nWHERE r.student_id IN ($student)\nORDER BY r.report_month_date DESC\nLIMIT 24;"
         }
       ]
     }
