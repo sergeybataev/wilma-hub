@@ -2,7 +2,7 @@
   "uid": "wilma-hub-trends",
   "title": "Wilma Hub — Student Trends, Attendance & Reports",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "15m",
   "time": {
     "from": "now-1y",
@@ -81,6 +81,155 @@
   },
   "panels": [
     {
+      "id": 9,
+      "title": "Attendance & Lesson Notes — Calendar Month View",
+      "description": "Google Calendar-style Month/Week/Day view color-coded with Wilma colors. Click any day or event for full teacher notes. Use Back/Next to browse months and the Student / Lesson Note Filter dropdowns above.",
+      "type": "marcusolsson-calendar-panel",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wilma-hub-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      },
+      "options": {
+        "annotations": false,
+        "annotationsLimit": 100,
+        "annotationsType": "",
+        "colors": "thresholds",
+        "colorField": "category",
+        "dateFormat": "en24",
+        "defaultView": "month",
+        "descriptionField": [
+          "description"
+        ],
+        "displayFields": [
+          "text",
+          "time",
+          "labels",
+          "location",
+          "description"
+        ],
+        "endTimeField": "end_time",
+        "labelFields": [
+          "student",
+          "category"
+        ],
+        "locationField": "subject",
+        "locationLabel": "Subject",
+        "preformattedDescription": false,
+        "quickLinks": false,
+        "scrollToTime": {
+          "hours": 7,
+          "minutes": 30
+        },
+        "showEventTooltip": true,
+        "showMonthTime": true,
+        "textField": "title",
+        "textSize": 12,
+        "timeField": "start_time",
+        "timeRangeType": "default",
+        "views": [
+          "month",
+          "work_week",
+          "week",
+          "day",
+          "agenda",
+          "year"
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "category"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Unsolved absence": {
+                        "color": "#c84220",
+                        "index": 0
+                      },
+                      "Late": {
+                        "color": "#e69538",
+                        "index": 1
+                      },
+                      "Health reason": {
+                        "color": "#2f7d22",
+                        "index": 2
+                      },
+                      "Cleared absence": {
+                        "color": "#64c75e",
+                        "index": 3
+                      },
+                      "Pre-applied leave": {
+                        "color": "#9be038",
+                        "index": 4
+                      },
+                      "Unauthorized absence": {
+                        "color": "#c94ce0",
+                        "index": 5
+                      },
+                      "Studying elsewhere": {
+                        "color": "#5cb6e5",
+                        "index": 6
+                      },
+                      "Other school work": {
+                        "color": "#7b8c42",
+                        "index": 7
+                      },
+                      "Information": {
+                        "color": "#a88396",
+                        "index": 8
+                      },
+                      "Great!": {
+                        "color": "#d4c328",
+                        "index": 9
+                      },
+                      "Positive": {
+                        "color": "#e3d44f",
+                        "index": 10
+                      },
+                      "Incomplete tasks": {
+                        "color": "#7a8088",
+                        "index": 11
+                      },
+                      "Missing equipment": {
+                        "color": "#686e75",
+                        "index": 12
+                      },
+                      "Behavior": {
+                        "color": "#525860",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH classified AS (\n  SELECT\n    ln.note_date,\n    ln.start_time,\n    ln.end_time,\n    COALESCE(NULLIF(s.metadata_json->>'nickname', ''), split_part(s.full_name, ' ', 1)) AS student_short,\n    COALESCE(NULLIF(s.metadata_json->>'nickname', ''), s.full_name) AS student,\n    COALESCE(tc_subj.translated_text, NULLIF(ln.subject, ''), 'General') AS subject,\n    COALESCE(NULLIF(it.translated_body, ''), NULLIF(ln.note_raw, '')) AS note_txt,\n    ln.type_label AS original_fi,\n    ln.teacher,\n    CASE\n  WHEN ln.type_class = 'at-tp87' OR ln.type_label ILIKE 'Selvittämätön poissaolo%' THEN 'Unsolved absence'\n  WHEN ln.type_class = 'at-tp90' OR ln.type_label ILIKE 'Myöhästyminen%' THEN 'Late'\n  WHEN ln.type_class = 'at-tp83' OR ln.type_label ILIKE 'Terveydellinen syy%' OR ln.type_label ILIKE 'Sairaus%' THEN 'Health reason'\n  WHEN ln.type_class = 'at-tp85' OR ln.type_label ILIKE 'Muu selvitetty%' THEN 'Cleared absence'\n  WHEN ln.type_class = 'at-tp84' OR ln.type_label ILIKE 'Ennalta anottu%' THEN 'Pre-applied leave'\n  WHEN ln.type_class = 'at-tp86' OR ln.type_label ILIKE 'Luvaton%' THEN 'Unauthorized absence'\n  WHEN ln.type_class = 'at-tp89' OR ln.type_label ILIKE 'Opiskelu muualla%' THEN 'Studying elsewhere'\n  WHEN ln.type_class = 'at-tp88' OR ln.type_label ILIKE 'Muu koulutyö%' THEN 'Other school work'\n  WHEN ln.type_class = 'at-tp11' OR ln.type_label ILIKE 'Tiedoksi%' THEN 'Information'\n  WHEN ln.type_class = 'at-tp53' OR ln.type_label ILIKE 'Hyvä%' THEN 'Great!'\n  WHEN ln.type_class IN ('at-tp46','at-tp47','at-tp48','at-tp49','at-tp50','at-tp51','at-tp52') OR ln.sentiment = 'positive' THEN 'Positive'\n  WHEN ln.type_class = 'at-tp58' OR ln.type_label ILIKE '%tehtäviä tekemättä%' THEN 'Incomplete tasks'\n  WHEN ln.type_class = 'at-tp57' OR ln.type_label ILIKE '%puuttui%' THEN 'Missing equipment'\n  WHEN ln.type_class IN ('at-tp54','at-tp55','at-tp56') THEN 'Behavior'\n  ELSE COALESCE(tc.translated_text, ln.type_label)\nEND AS category\n  FROM lesson_notes ln\n  JOIN students s ON s.id = ln.student_id\n  LEFT JOIN translation_cache tc ON tc.source_text = ln.type_label AND tc.language = 'en' AND tc.context = 'lesson_note_type'\n  LEFT JOIN translation_cache tc_subj ON tc_subj.source_text = ln.subject AND tc_subj.language = 'en' AND tc_subj.context = 'subject'\n  LEFT JOIN item_translations it ON it.item_kind = 'lesson_note' AND it.item_id = ln.id AND it.language = 'en'\n  WHERE ln.student_id IN ($student)\n    AND ln.note_date >= $__timeFrom()::date\n    AND ln.note_date <= $__timeTo()::date\n)\nSELECT\n  ((note_date::text || ' ' || COALESCE(NULLIF(start_time, ''), '08:00'))::timestamp AT TIME ZONE 'Europe/Helsinki') AS start_time,\n  ((note_date::text || ' ' || COALESCE(NULLIF(end_time, ''), NULLIF(start_time, ''), '08:45'))::timestamp AT TIME ZONE 'Europe/Helsinki'\n    + CASE WHEN COALESCE(NULLIF(end_time, ''), '') = '' OR end_time <= start_time THEN INTERVAL '45 minutes' ELSE INTERVAL '0 minutes' END) AS end_time,\n  category || ' — ' || student_short || CASE WHEN subject <> 'General' THEN ' (' || subject || ')' ELSE '' END AS title,\n  concat_ws(' | ',\n    CASE WHEN note_txt IS NOT NULL THEN note_txt END,\n    CASE WHEN teacher <> '' THEN 'Teacher: ' || teacher END,\n    'FI: ' || original_fi\n  ) AS description,\n  student,\n  subject,\n  category\nFROM classified\nWHERE ('$note_type' = 'All')\n   OR ('$note_type' = 'Absences & Late' AND category IN ('Unsolved absence','Late','Health reason','Cleared absence','Pre-applied leave','Unauthorized absence'))\n   OR ('$note_type' = 'Unresolved Only' AND category = 'Unsolved absence')\n   OR ('$note_type' = 'Tasks & Behavior' AND category IN ('Incomplete tasks','Missing equipment','Behavior'))\n   OR ('$note_type' = 'Positive Only' AND category IN ('Great!','Positive'))\nORDER BY start_time ASC;"
+        }
+      ]
+    },
+    {
       "id": 10,
       "title": "Lesson Notes — Wilma Calendar Matrix (Date × Lesson Hour)",
       "description": "Color-coded by Wilma lesson-note category (Red=Unsolved absence, Orange=Late, Dark Green=Health, Light Green=Cleared, Blue=Studying elsewhere, Yellow=Great!/Positive, Grey=Tasks/Equipment/Behavior, Mauve=Info). Use the time picker for Month/Quarter/Year view and Lesson Note Filter above.",
@@ -91,7 +240,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 16,
         "w": 24,
         "h": 12
       },
@@ -912,7 +1061,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 28,
         "w": 16,
         "h": 8
       },
@@ -1174,7 +1323,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 12,
+        "y": 28,
         "w": 8,
         "h": 8
       },
@@ -1427,7 +1576,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 36,
         "w": 10,
         "h": 8
       },
@@ -1476,7 +1625,7 @@
       },
       "gridPos": {
         "x": 10,
-        "y": 20,
+        "y": 36,
         "w": 14,
         "h": 8
       },
@@ -1521,7 +1670,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 44,
         "w": 24,
         "h": 9
       },
@@ -1621,7 +1770,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 53,
         "w": 24,
         "h": 9
       },
