@@ -187,7 +187,7 @@ Mark HIGH for teacher messages requiring action/reply, event sign-ups with deadl
 	user := fmt.Sprintf("Kind: %s\nStudent: %s (%s)\nSender: %s\nHasEventInvitation: %v\nTitle: %s\nBody:\n%s",
 		cand.ItemKind, cand.StudentName, cand.ClassName, cand.Sender, cand.HasInvitation, cand.Title, truncate(cand.Body, 2500))
 
-	content, usage, err := c.chatJSON(ctx, cfg, model, sys, user, 512)
+	content, usage, err := c.chatJSON(ctx, cfg, model, sys, user, 1024)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +255,7 @@ Leave schedule_overrides as [] unless the text explicitly changes school start/e
 	user := fmt.Sprintf("Kind: %s\nStudent: %s (%s)\nSender: %s\nSentDate: %s\nTitle: %s\nBody:\n%s\nExtraContext:\n%s",
 		cand.ItemKind, cand.StudentName, cand.ClassName, cand.Sender, cand.SentDate, cand.Title, truncate(cand.Body, 5000), truncate(cand.ExtraContext, 2000))
 
-	content, usage, err := c.chatJSON(ctx, cfg, model, sys, user, 4096)
+	content, usage, err := c.chatJSON(ctx, cfg, model, sys, user, 8192)
 	if err != nil {
 		return nil, err
 	}
@@ -283,44 +283,52 @@ func (c *OpenAICompatClient) TranslateLabels(ctx context.Context, cfg config.Run
 
 	var entries []store.TranslationCacheEntry
 	var totalUsage Usage
+	const batchSize = 20
 	for lang, group := range byLang {
 		type reqItem struct {
 			Source  string `json:"source"`
 			Context string `json:"context"`
 		}
-		items := make([]reqItem, 0, len(group))
-		for _, k := range group {
-			items = append(items, reqItem{Source: k.SourceText, Context: k.Context})
-		}
-		itemsJSON, _ := json.Marshal(items)
-		sys := fmt.Sprintf(`Translate Finnish school subject names and Wilma lesson-note labels into target language %q.
+		for start := 0; start < len(group); start += batchSize {
+			end := start + batchSize
+			if end > len(group) {
+				end = len(group)
+			}
+			chunk := group[start:end]
+			items := make([]reqItem, 0, len(chunk))
+			for _, k := range chunk {
+				items = append(items, reqItem{Source: k.SourceText, Context: k.Context})
+			}
+			itemsJSON, _ := json.Marshal(items)
+			sys := fmt.Sprintf(`Translate Finnish school subject names and Wilma lesson-note labels into target language %q.
 Return STRICT JSON: {"items":[{"source":"...","context":"...","translated":"..."}]}. Keep translations concise and natural for Finnish basic education.`, lang)
 
-		content, u, err := c.chatJSON(ctx, cfg, model, sys, string(itemsJSON), 2048)
-		totalUsage.PromptTokens += u.PromptTokens
-		totalUsage.CompletionTokens += u.CompletionTokens
-		if err != nil {
-			return entries, totalUsage, err
-		}
-		var resp struct {
-			Items []struct {
-				Source     string `json:"source"`
-				Context    string `json:"context"`
-				Translated string `json:"translated"`
-			} `json:"items"`
-		}
-		if err := json.Unmarshal([]byte(content), &resp); err != nil {
-			return entries, totalUsage, fmt.Errorf("parse label translations: %w", err)
-		}
-		for _, it := range resp.Items {
-			if strings.TrimSpace(it.Source) == "" || strings.TrimSpace(it.Translated) == "" {
-				continue
+			content, u, err := c.chatJSON(ctx, cfg, model, sys, string(itemsJSON), 4096)
+			totalUsage.PromptTokens += u.PromptTokens
+			totalUsage.CompletionTokens += u.CompletionTokens
+			if err != nil {
+				return entries, totalUsage, err
 			}
-			entries = append(entries, store.TranslationCacheEntry{
-				Key:            store.TranslationCacheKey{SourceText: it.Source, Language: lang, Context: it.Context},
-				TranslatedText: strings.TrimSpace(it.Translated),
-				ModelUsed:      model,
-			})
+			var resp struct {
+				Items []struct {
+					Source     string `json:"source"`
+					Context    string `json:"context"`
+					Translated string `json:"translated"`
+				} `json:"items"`
+			}
+			if err := json.Unmarshal([]byte(content), &resp); err != nil {
+				return entries, totalUsage, fmt.Errorf("parse label translations: %w", err)
+			}
+			for _, it := range resp.Items {
+				if strings.TrimSpace(it.Source) == "" || strings.TrimSpace(it.Translated) == "" {
+					continue
+				}
+				entries = append(entries, store.TranslationCacheEntry{
+					Key:            store.TranslationCacheKey{SourceText: it.Source, Language: lang, Context: it.Context},
+					TranslatedText: strings.TrimSpace(it.Translated),
+					ModelUsed:      model,
+				})
+			}
 		}
 	}
 	return entries, totalUsage, nil

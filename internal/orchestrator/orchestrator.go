@@ -585,7 +585,10 @@ func (o *Orchestrator) RunIntelligence(ctx context.Context, limit int) (screened
 			}
 			o.telemetry.RecordLLM(ctx, "translation", cfg.EffectiveTranslationModel(), status, time.Since(t0), usage.PromptTokens, usage.CompletionTokens)
 		}
-		if lErr == nil && len(entries) > 0 {
+		if lErr != nil {
+			o.logger.Warn("translate labels failed", "count", len(missingLabels), "err", lErr)
+		}
+		if len(entries) > 0 {
 			_ = o.store.UpsertCachedTranslations(ctx, entries)
 		}
 	}
