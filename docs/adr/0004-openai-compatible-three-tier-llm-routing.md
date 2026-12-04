@@ -1,0 +1,3 @@
+# OpenAI-Compatible Three-Tier Intelligence Routing
+
+All three LLM tiers—fast `decision` screening, `flash` translation/extraction/daily digest synthesis (with optional dedicated `translation` model), and `thinking` monthly longitudinal reporting—route through a single OpenAI-compatible HTTP client seam with per-tier model names configured in the database rather than importing cloud-specific vendor SDKs. This keeps the public Go codebase vendor-agnostic and compatible with LiteLLM (recommended gateway for centralized model governance, regional Vertex/EU residency, and spend tracking), OpenRouter, vLLM, or Ollama.

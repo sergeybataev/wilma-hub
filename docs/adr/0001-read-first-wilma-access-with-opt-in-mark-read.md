@@ -1,0 +1,3 @@
+# Read-First Wilma Access with Opt-In Mark-as-Read
+
+Background ingestion in `wilma-hub` never mutates Wilma: the sync pipeline only accepts the narrow `WilmaReader` interface, making unsolicited writes structurally impossible. Because Wilma has no official public write API and form workflows vary across municipal deployments, `wilma-hub` never sends replies, submits absence explanations, or signs up for invitations on a guardian's behalf; instead, an optional separate `WilmaWriter` interface exposes only `MarkMessageRead`, invoked strictly when an authorized guardian explicitly records an `Acknowledgment` and `mark_read_on_ack` is enabled for that `Wilma Account`.

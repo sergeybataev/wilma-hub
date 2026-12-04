@@ -67,11 +67,11 @@ The staged evaluation of free-text Wilma communications: fast screening for impo
 _Avoid_: Filtering, classification, routing
 
 **Actionable Item**:
-Any School Message, Event Invitation, Bulletin, or Lesson Note requiring a guardian reply, external sign-up, or absence follow-up, tracked locally for guardian coordination without modifying Wilma.
+Any School Message, Event Invitation, Bulletin, or Lesson Note requiring a guardian reply, external sign-up, or absence follow-up, tracked locally for guardian coordination.
 _Avoid_: Urgent item, todo, task
 
 **Acknowledgment**:
-A local guardian confirmation that an Actionable Item has been handled, visible across household recipients without writing back to Wilma.
+A local guardian confirmation that an Actionable Item has been handled, visible across household recipients and optionally triggering a read-status update in Wilma when explicitly enabled.
 _Avoid_: Read receipt, resolution, archive
 
 **Daily Digest**:
@@ -87,5 +87,5 @@ A deep longitudinal evaluation generated once per month per Student, synthesizin
 _Avoid_: Periodic summary, trend email, review
 
 **Delivery Target**:
-A configured notification destination (such as a household group or individual guardian target) with optional per-Student routing and quiet-hours rules.
+A configured notification destination (such as a household group or individual guardian target) with its own target language, optional per-Student routing, and quiet-hours rules.
 _Avoid_: Channel, recipient, chat, webhook
