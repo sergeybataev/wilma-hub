@@ -1935,9 +1935,47 @@ func (s *DBStore) BuildMonthlyInput(ctx context.Context, studentID string, year 
 		eRows.Close()
 	}
 
-	_, in.CourseAssessments, _ = s.ListRecentGrades(ctx, studentID, fromStr, language)
+	// Recent course assessments up to the end of the report month (last 6 months, capped at 25).
+	caSince := from.AddDate(0, -6, 0).Format("2006-01-02")
+	_, allCourses, _ := s.ListRecentGrades(ctx, studentID, fromStr, language)
+	for _, ca := range allCourses {
+		if ca.CompletedDate != "" && (ca.CompletedDate < caSince || ca.CompletedDate > toStr) {
+			continue
+		}
+		in.CourseAssessments = append(in.CourseAssessments, ca)
+		if len(in.CourseAssessments) >= 25 {
+			break
+		}
+	}
 	in.LessonNotes, _ = s.ListLessonNotes(ctx, studentID, fromStr, toStr, language)
-	in.Messages, _ = s.ListRecentMessages(ctx, studentID, 30, language)
+
+	// Scope messages to the report month (up to 25 messages).
+	nextMonth := from.AddDate(0, 1, 0)
+	mRows, err := s.db.QueryContext(ctx, s.q(`
+		SELECT m.id, m.student_id, m.wilma_id, m.folder, m.sender_name, m.sent_at, m.subject,
+		       COALESCE(it.translated_title, ''), m.body_raw, COALESCE(it.translated_body, ''), COALESCE(it.summary, ''),
+		       m.urgency, m.category, m.needs_reply, m.needs_action, m.deadline, m.suggested_reply_fi,
+		       COALESCE(it.action_items_json, '[]'), (m.acked_at IS NOT NULL)
+		FROM school_messages m
+		LEFT JOIN item_translations it ON it.item_kind = 'message' AND it.item_id = m.id AND it.language = ?
+		WHERE m.student_id = ? AND m.sent_at >= ? AND m.sent_at < ?
+		ORDER BY m.sent_at DESC LIMIT 25`), language, studentID, s.formatTS(from), s.formatTS(nextMonth))
+	if err == nil {
+		for mRows.Next() {
+			var mv store.MessageView
+			var sent, dl any
+			var actsRaw string
+			if mRows.Scan(&mv.ID, &mv.StudentID, &mv.WilmaID, &mv.Folder, &mv.SenderName, &sent, &mv.Subject,
+				&mv.TranslatedSubject, &mv.BodyRaw, &mv.TranslatedBody, &mv.Summary, &mv.Urgency, &mv.Category,
+				&mv.NeedsReply, &mv.NeedsAction, &dl, &mv.SuggestedReplyFI, &actsRaw, &mv.Acknowledged) == nil {
+				mv.SentAt = parseTS(sent)
+				mv.Deadline = formatDateStr(dl)
+				_ = json.Unmarshal([]byte(actsRaw), &mv.ActionItems)
+				in.Messages = append(in.Messages, mv)
+			}
+		}
+		mRows.Close()
+	}
 	_ = s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM homework_items WHERE student_id = ? AND homework_date >= ? AND homework_date <= ?`),
 		studentID, fromStr, toStr).Scan(&in.HomeworkCount)
 

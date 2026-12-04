@@ -524,56 +524,14 @@ func (o *Orchestrator) exportDocuments(ctx context.Context, cfg config.RuntimeCo
 	return exported
 }
 
-// RunIntelligence runs Stage 1 screening, recurring label cache translation, and Stage 2 multi-language analysis.
+// RunIntelligence runs recurring label cache translation, Stage 1 screening, and Stage 2 multi-language analysis.
 func (o *Orchestrator) RunIntelligence(ctx context.Context, limit int) (screened, analyzed int, err error) {
 	if o.llm == nil {
 		return 0, 0, nil
 	}
 	cfg, _ := o.RuntimeConfig()
 
-	// 1. Stage 1 Decision screening
-	pendingScreen, err := o.store.ListPendingScreen(ctx, limit)
-	if err != nil {
-		return 0, 0, err
-	}
-	for _, cand := range pendingScreen {
-		t0 := time.Now()
-		res, sErr := o.llm.Screen(ctx, cfg, cand)
-		if o.telemetry != nil {
-			status := "ok"
-			var pt, ct int64
-			model := cfg.DecisionModel
-			if sErr != nil {
-				status = "error"
-			} else if res != nil {
-				pt, ct, model = res.Usage.PromptTokens, res.Usage.CompletionTokens, res.ModelUsed
-			}
-			o.telemetry.RecordLLM(ctx, "decision", model, status, time.Since(t0), pt, ct)
-		}
-		if sErr != nil {
-			o.logger.Warn("stage 1 screen failed", "kind", cand.ItemKind, "id", cand.ItemID, "err", sErr)
-			continue
-		}
-		if err := o.store.SaveScreenResult(ctx, store.ScreenResult{
-			ItemKind:    cand.ItemKind,
-			ItemID:      cand.ItemID,
-			Important:   res.Important,
-			Urgency:     res.Urgency,
-			Category:    res.Category,
-			NeedsReply:  res.NeedsReply,
-			NeedsAction: res.NeedsAction,
-			Confidence:  res.Confidence,
-			Escalate:    res.Escalate,
-			RawJSON:     res.RawJSON,
-			ScreenedAt:  time.Now().UTC(),
-		}); err != nil {
-			o.logger.Warn("save screen result failed", "err", err)
-			continue
-		}
-		screened++
-	}
-
-	// 2. Translate uncached recurring subject/lesson-note labels in batch
+	// 1. Translate uncached recurring subject/lesson-note labels in batch first so schedules/exams get localized immediately.
 	missingLabels, err := o.store.ListUntranslatedLabels(ctx, cfg.Languages)
 	if err == nil && len(missingLabels) > 0 {
 		t0 := time.Now()
@@ -589,92 +547,175 @@ func (o *Orchestrator) RunIntelligence(ctx context.Context, limit int) (screened
 			o.logger.Warn("translate labels failed", "count", len(missingLabels), "err", lErr)
 		}
 		if len(entries) > 0 {
-			_ = o.store.UpsertCachedTranslations(ctx, entries)
+			if err := o.store.UpsertCachedTranslations(ctx, entries); err != nil {
+				o.logger.Warn("save cached label translations failed", "count", len(entries), "err", err)
+			}
 		}
 	}
 
-	// 3. Stage 2 Multi-language translation & structured extraction
+	const maxWorkers = 4
+	var writeMu sync.Mutex
+
+	// 2. Stage 1 Decision screening (bounded parallel LLM calls, serialized DB writes).
+	pendingScreen, err := o.store.ListPendingScreen(ctx, limit)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(pendingScreen) > 0 {
+		sem := make(chan struct{}, maxWorkers)
+		var wg sync.WaitGroup
+		for _, cand := range pendingScreen {
+			if ctx.Err() != nil {
+				break
+			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(cand store.TriageCandidate) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				t0 := time.Now()
+				res, sErr := o.llm.Screen(ctx, cfg, cand)
+				if o.telemetry != nil {
+					status := "ok"
+					var pt, ct int64
+					model := cfg.DecisionModel
+					if sErr != nil {
+						status = "error"
+					} else if res != nil {
+						pt, ct, model = res.Usage.PromptTokens, res.Usage.CompletionTokens, res.ModelUsed
+					}
+					o.telemetry.RecordLLM(ctx, "decision", model, status, time.Since(t0), pt, ct)
+				}
+				if sErr != nil {
+					o.logger.Warn("stage 1 screen failed", "kind", cand.ItemKind, "id", cand.ItemID, "err", sErr)
+					return
+				}
+				writeMu.Lock()
+				saveErr := o.store.SaveScreenResult(ctx, store.ScreenResult{
+					ItemKind:    cand.ItemKind,
+					ItemID:      cand.ItemID,
+					Important:   res.Important,
+					Urgency:     res.Urgency,
+					Category:    res.Category,
+					NeedsReply:  res.NeedsReply,
+					NeedsAction: res.NeedsAction,
+					Confidence:  res.Confidence,
+					Escalate:    res.Escalate,
+					RawJSON:     res.RawJSON,
+					ScreenedAt:  time.Now().UTC(),
+				})
+				if saveErr == nil {
+					screened++
+				}
+				writeMu.Unlock()
+				if saveErr != nil {
+					o.logger.Warn("save screen result failed", "err", saveErr)
+				}
+			}(cand)
+		}
+		wg.Wait()
+	}
+
+	// 3. Stage 2 Multi-language translation & structured extraction (bounded parallel LLM calls, serialized DB writes).
 	pendingAnalyze, err := o.store.ListPendingAnalyze(ctx, cfg.Languages, limit)
 	if err != nil {
 		return screened, 0, err
 	}
-	for _, cand := range pendingAnalyze {
-		t0 := time.Now()
-		res, aErr := o.llm.Analyze(ctx, cfg, cand)
-		if o.telemetry != nil {
-			status := "ok"
-			var pt, ct int64
-			model := cfg.EffectiveTranslationModel()
-			if aErr != nil {
-				status = "error"
-			} else if res != nil {
-				pt, ct, model = res.Usage.PromptTokens, res.Usage.CompletionTokens, res.ModelUsed
+	if len(pendingAnalyze) > 0 {
+		sem := make(chan struct{}, maxWorkers)
+		var wg sync.WaitGroup
+		for _, cand := range pendingAnalyze {
+			if ctx.Err() != nil {
+				break
 			}
-			o.telemetry.RecordLLM(ctx, "flash", model, status, time.Since(t0), pt, ct)
-		}
-		if aErr != nil {
-			o.logger.Warn("stage 2 analyze failed", "kind", cand.ItemKind, "id", cand.ItemID, "err", aErr)
-			continue
-		}
-		now := time.Now().UTC()
-		var translations []store.ItemTranslation
-		for lang, tr := range res.Translations {
-			translations = append(translations, store.ItemTranslation{
-				ItemKind:        cand.ItemKind,
-				ItemID:          cand.ItemID,
-				Language:        strings.ToLower(lang),
-				ContentHash:     cand.ContentHash,
-				TranslatedTitle: tr.Title,
-				TranslatedBody:  tr.Body,
-				Summary:         tr.Summary,
-				ActionItems:     tr.ActionItems,
-				ModelUsed:       res.ModelUsed,
-				AnalyzedAt:      now,
-			})
-		}
-		var overrides []store.ScheduleOverride
-		if cand.ItemKind == "message" || cand.ItemKind == "bulletin" {
-			for _, ov := range res.ScheduleOverrides {
-				if len(ov.Date) != 10 || ov.Confidence < 0.75 {
-					continue
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(cand store.AnalyzeCandidate) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				t0 := time.Now()
+				res, aErr := o.llm.Analyze(ctx, cfg, cand)
+				if o.telemetry != nil {
+					status := "ok"
+					var pt, ct int64
+					model := cfg.EffectiveTranslationModel()
+					if aErr != nil {
+						status = "error"
+					} else if res != nil {
+						pt, ct, model = res.Usage.PromptTokens, res.Usage.CompletionTokens, res.ModelUsed
+					}
+					o.telemetry.RecordLLM(ctx, "flash", model, status, time.Since(t0), pt, ct)
 				}
-				if ov.StartTime == "" && ov.EndTime == "" && !ov.NoSchool && ov.Location == "" {
-					continue
+				if aErr != nil {
+					o.logger.Warn("stage 2 analyze failed", "kind", cand.ItemKind, "id", cand.ItemID, "err", aErr)
+					return
 				}
-				overrides = append(overrides, store.ScheduleOverride{
-					StudentID:         cand.StudentID,
-					Date:              ov.Date,
-					SourceKind:        cand.ItemKind,
-					SourceID:          cand.ItemID,
-					OverrideStartTime: ov.StartTime,
-					OverrideEndTime:   ov.EndTime,
-					NoSchool:          ov.NoSchool,
-					LocationOverride:  ov.Location,
-					Reason:            ov.Reason,
-					Confidence:        ov.Confidence,
-					Active:            true,
+				now := time.Now().UTC()
+				var translations []store.ItemTranslation
+				for lang, tr := range res.Translations {
+					translations = append(translations, store.ItemTranslation{
+						ItemKind:        cand.ItemKind,
+						ItemID:          cand.ItemID,
+						Language:        strings.ToLower(lang),
+						ContentHash:     cand.ContentHash,
+						TranslatedTitle: tr.Title,
+						TranslatedBody:  tr.Body,
+						Summary:         tr.Summary,
+						ActionItems:     tr.ActionItems,
+						ModelUsed:       res.ModelUsed,
+						AnalyzedAt:      now,
+					})
+				}
+				var overrides []store.ScheduleOverride
+				if cand.ItemKind == "message" || cand.ItemKind == "bulletin" {
+					for _, ov := range res.ScheduleOverrides {
+						if len(ov.Date) != 10 || ov.Confidence < 0.75 {
+							continue
+						}
+						if ov.StartTime == "" && ov.EndTime == "" && !ov.NoSchool && ov.Location == "" {
+							continue
+						}
+						overrides = append(overrides, store.ScheduleOverride{
+							StudentID:         cand.StudentID,
+							Date:              ov.Date,
+							SourceKind:        cand.ItemKind,
+							SourceID:          cand.ItemID,
+							OverrideStartTime: ov.StartTime,
+							OverrideEndTime:   ov.EndTime,
+							NoSchool:          ov.NoSchool,
+							LocationOverride:  ov.Location,
+							Reason:            ov.Reason,
+							Confidence:        ov.Confidence,
+							Active:            true,
+						})
+					}
+				}
+				writeMu.Lock()
+				saveErr := o.store.SaveAnalysisResult(ctx, store.AnalysisResult{
+					ItemKind:             cand.ItemKind,
+					ItemID:               cand.ItemID,
+					StudentID:            cand.StudentID,
+					Urgency:              res.Urgency,
+					Category:             res.Category,
+					NeedsReply:           res.NeedsReply,
+					NeedsAction:          res.NeedsAction,
+					Deadline:             res.Deadline,
+					SuggestedReplyFI:     res.SuggestedReplyFI,
+					Sentiment:            res.Sentiment,
+					IsUnexplainedAbsence: res.IsUnexplainedAbsence,
+					ScheduleOverrides:    overrides,
+					Translations:         translations,
 				})
-			}
+				if saveErr == nil {
+					analyzed++
+				}
+				writeMu.Unlock()
+				if saveErr != nil {
+					o.logger.Warn("save analysis failed", "err", saveErr)
+				}
+			}(cand)
 		}
-		if err := o.store.SaveAnalysisResult(ctx, store.AnalysisResult{
-			ItemKind:             cand.ItemKind,
-			ItemID:               cand.ItemID,
-			StudentID:            cand.StudentID,
-			Urgency:              res.Urgency,
-			Category:             res.Category,
-			NeedsReply:           res.NeedsReply,
-			NeedsAction:          res.NeedsAction,
-			Deadline:             res.Deadline,
-			SuggestedReplyFI:     res.SuggestedReplyFI,
-			Sentiment:            res.Sentiment,
-			IsUnexplainedAbsence: res.IsUnexplainedAbsence,
-			ScheduleOverrides:    overrides,
-			Translations:         translations,
-		}); err != nil {
-			o.logger.Warn("save analysis failed", "err", err)
-			continue
-		}
-		analyzed++
+		wg.Wait()
 	}
 	return screened, analyzed, nil
 }

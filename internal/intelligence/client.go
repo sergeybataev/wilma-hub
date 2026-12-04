@@ -97,7 +97,7 @@ type OpenAICompatClient struct {
 // NewOpenAICompatClient creates an OpenAI-compatible client with generous timeout for thinking models.
 func NewOpenAICompatClient() *OpenAICompatClient {
 	return &OpenAICompatClient{
-		http: &http.Client{Timeout: 180 * time.Second},
+		http: &http.Client{Timeout: 300 * time.Second},
 	}
 }
 
@@ -356,7 +356,141 @@ Return STRICT JSON only:
   "guardian_recommendations": ["..."]
 }`, input.Language, extra)
 
-	dataJSON, _ := json.MarshalIndent(input, "", "  ")
+	type compactExam struct {
+		Date         string   `json:"date"`
+		Subject      string   `json:"subject"`
+		Name         string   `json:"name,omitempty"`
+		GradeRaw     string   `json:"grade_raw,omitempty"`
+		GradeNumeric *float64 `json:"grade_numeric,omitempty"`
+		ScorePct     *float64 `json:"score_pct,omitempty"`
+		Verbal       string   `json:"verbal,omitempty"`
+	}
+	type compactCourse struct {
+		Subject       string   `json:"subject"`
+		CourseName    string   `json:"course_name,omitempty"`
+		CompletedDate string   `json:"completed_date,omitempty"`
+		GradeRaw      string   `json:"grade_raw"`
+		GradeNumeric  *float64 `json:"grade_numeric,omitempty"`
+		ScorePct      *float64 `json:"score_pct,omitempty"`
+	}
+	type compactNote struct {
+		Date        string `json:"date"`
+		Subject     string `json:"subject,omitempty"`
+		Type        string `json:"type,omitempty"`
+		Sentiment   string `json:"sentiment,omitempty"`
+		Unexplained bool   `json:"unexplained_absence,omitempty"`
+		Note        string `json:"note,omitempty"`
+	}
+	type compactMessage struct {
+		Date        string `json:"date"`
+		Sender      string `json:"sender,omitempty"`
+		Subject     string `json:"subject"`
+		Summary     string `json:"summary,omitempty"`
+		Urgency     string `json:"urgency,omitempty"`
+		Category    string `json:"category,omitempty"`
+		NeedsReply  bool   `json:"needs_reply,omitempty"`
+		NeedsAction bool   `json:"needs_action,omitempty"`
+	}
+	payload := struct {
+		Student           string           `json:"student"`
+		Class             string           `json:"class,omitempty"`
+		School            string           `json:"school,omitempty"`
+		Year              int              `json:"year"`
+		Month             int              `json:"month"`
+		Language          string           `json:"language"`
+		HomeworkCount     int              `json:"homework_count"`
+		PriorMonthAvg     *float64         `json:"prior_month_avg,omitempty"`
+		Exams             []compactExam    `json:"exams"`
+		CourseAssessments []compactCourse  `json:"recent_course_assessments,omitempty"`
+		LessonNotes       []compactNote    `json:"lesson_notes,omitempty"`
+		Messages          []compactMessage `json:"messages,omitempty"`
+	}{
+		Student:       input.Student.DisplayName(),
+		Class:         input.Student.ClassName,
+		School:        input.Student.Metadata.SchoolLabel,
+		Year:          input.Year,
+		Month:         int(input.Month),
+		Language:      input.Language,
+		HomeworkCount: input.HomeworkCount,
+		PriorMonthAvg: input.PriorMonthAvg,
+	}
+	for _, ex := range input.Exams {
+		subj := ex.Subject
+		if ex.SubjectTranslated != "" && ex.SubjectTranslated != ex.Subject {
+			subj = fmt.Sprintf("%s (%s)", ex.SubjectTranslated, ex.Subject)
+		}
+		verbal := ex.VerbalGradeTranslated
+		if verbal == "" {
+			verbal = ex.VerbalGradeRaw
+		}
+		payload.Exams = append(payload.Exams, compactExam{
+			Date:         ex.Date,
+			Subject:      subj,
+			Name:         ex.Name,
+			GradeRaw:     ex.GradeRaw,
+			GradeNumeric: ex.GradeNumeric,
+			ScorePct:     ex.ScorePct,
+			Verbal:       truncate(verbal, 200),
+		})
+	}
+	for _, ca := range input.CourseAssessments {
+		subj := ca.SubjectName
+		if ca.SubjectTranslated != "" && ca.SubjectTranslated != ca.SubjectName {
+			subj = fmt.Sprintf("%s (%s)", ca.SubjectTranslated, ca.SubjectName)
+		}
+		payload.CourseAssessments = append(payload.CourseAssessments, compactCourse{
+			Subject:       subj,
+			CourseName:    ca.CourseName,
+			CompletedDate: ca.CompletedDate,
+			GradeRaw:      ca.GradeRaw,
+			GradeNumeric:  ca.GradeNumeric,
+			ScorePct:      ca.ScorePct,
+		})
+	}
+	for _, ln := range input.LessonNotes {
+		subj := ln.Subject
+		if ln.SubjectTranslated != "" {
+			subj = ln.SubjectTranslated
+		}
+		typ := ln.TypeLabel
+		if ln.TypeLabelTranslated != "" {
+			typ = ln.TypeLabelTranslated
+		}
+		note := ln.NoteTranslated
+		if note == "" {
+			note = ln.NoteRaw
+		}
+		payload.LessonNotes = append(payload.LessonNotes, compactNote{
+			Date:        ln.Date,
+			Subject:     subj,
+			Type:        typ,
+			Sentiment:   ln.Sentiment,
+			Unexplained: ln.IsUnexplainedAbsence,
+			Note:        truncate(note, 200),
+		})
+	}
+	for _, m := range input.Messages {
+		subj := m.TranslatedSubject
+		if subj == "" {
+			subj = m.Subject
+		}
+		sum := m.Summary
+		if sum == "" {
+			sum = truncate(m.BodyRaw, 220)
+		}
+		payload.Messages = append(payload.Messages, compactMessage{
+			Date:        m.SentAt.Format("2006-01-02"),
+			Sender:      m.SenderName,
+			Subject:     truncate(subj, 140),
+			Summary:     truncate(sum, 240),
+			Urgency:     m.Urgency,
+			Category:    m.Category,
+			NeedsReply:  m.NeedsReply,
+			NeedsAction: m.NeedsAction,
+		})
+	}
+
+	dataJSON, _ := json.Marshal(payload)
 	content, usage, err := c.chatJSON(ctx, cfg, model, sys, string(dataJSON), 8192)
 	if err != nil {
 		return nil, err
