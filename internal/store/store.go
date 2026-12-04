@@ -144,6 +144,7 @@ type ExamView struct {
 	Date                  string
 	Time                  string
 	Name                  string
+	NameTranslated        string
 	Subject               string
 	SubjectTranslated     string
 	SubjectCode           string
@@ -359,14 +360,15 @@ type TranslationCacheEntry struct {
 
 // UrgentAlertItem represents an unsent high-priority event eligible for immediate push.
 type UrgentAlertItem struct {
-	ItemKind    string // "message" | "bulletin" | "lesson_note" | "exam"
-	ItemID      string
-	StudentID   string
-	StudentName string
-	Urgency     string
-	Title       string
-	SummaryByLang map[string]string
-	Deadline    string
+	ItemKind         string // "message" | "bulletin" | "lesson_note" | "exam"
+	ItemID           string
+	StudentID        string
+	StudentName      string
+	Urgency          string
+	Title            string
+	TitleByLang      map[string]string
+	SummaryByLang    map[string]string
+	Deadline         string
 	SuggestedReplyFI string
 }
 

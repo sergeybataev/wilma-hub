@@ -578,6 +578,20 @@ func (s *DBStore) UpsertDeliveryTarget(ctx context.Context, dt store.DeliveryTar
 func (s *DBStore) UpsertFetchResult(ctx context.Context, studentID string, todayDate string, res *wilma.FetchResult) (*store.DiffSummary, error) {
 	diff := &store.DiffSummary{}
 	now := s.formatTS(time.Now())
+	todayT, err := time.Parse("2006-01-02", todayDate)
+	if err != nil {
+		todayT = time.Now().UTC()
+	}
+	historicalCutoff := todayT.AddDate(0, 0, -7).Format("2006-01-02")
+	silentNotifAt := func(itemDate string) any {
+		if res.IsBackfill {
+			return now
+		}
+		if itemDate != "" && itemDate < historicalCutoff {
+			return now
+		}
+		return nil
+	}
 
 	if res.ClassName != "" {
 		_, _ = s.db.ExecContext(ctx, s.q(`UPDATE students SET class_name = ? WHERE id = ?`), res.ClassName, studentID)
@@ -659,12 +673,13 @@ func (s *DBStore) UpsertFetchResult(ctx context.Context, studentID string, today
 			if sentAt.IsZero() {
 				sentAt = time.Now().UTC()
 			}
+			silentTS := silentNotifAt(sentAt.Format("2006-01-02"))
 			stmt := `INSERT INTO school_messages
-			         (id, student_id, wilma_id, folder, subject, sender_name, sent_at, unread_in_wilma, body_raw, replies_json, invitation_json, content_hash, fetched_at)
-			         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			         (id, student_id, wilma_id, folder, subject, sender_name, sent_at, unread_in_wilma, body_raw, replies_json, invitation_json, content_hash, digest_sent_at, urgent_alert_sent_at, fetched_at)
+			         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			if _, err := s.db.ExecContext(ctx, s.q(stmt),
 				uuid.NewString(), studentID, m.WilmaID, m.Folder, m.Subject, m.SenderName, s.formatTS(sentAt),
-				boolArg(s.dialect, m.Unread), m.Body, string(repliesJSON), invArg, hash, now); err != nil {
+				boolArg(s.dialect, m.Unread), m.Body, string(repliesJSON), invArg, hash, silentTS, silentTS, now); err != nil {
 				return diff, fmt.Errorf("insert school_message %d: %w", m.WilmaID, err)
 			}
 			diff.NewMessages++
@@ -686,12 +701,20 @@ func (s *DBStore) UpsertFetchResult(ctx context.Context, studentID string, today
 		var existingID, existingHash string
 		err := s.db.QueryRowContext(ctx, s.q(`SELECT id, content_hash FROM bulletins WHERE student_id = ? AND wilma_id = ?`), studentID, b.WilmaID).Scan(&existingID, &existingHash)
 		if errors.Is(err, sql.ErrNoRows) {
+			pubDate := ""
+			if b.PublishedAt != nil && !b.PublishedAt.IsZero() {
+				pubDate = b.PublishedAt.Format("2006-01-02")
+			}
+			silentTS := silentNotifAt(pubDate)
+			if b.Archived && silentTS == nil {
+				silentTS = now
+			}
 			stmt := `INSERT INTO bulletins
-			         (id, student_id, wilma_id, title, subtitle, author, published_at, pinned, archived, body_raw, resources_json, content_hash, fetched_at)
-			         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			         (id, student_id, wilma_id, title, subtitle, author, published_at, pinned, archived, body_raw, resources_json, content_hash, digest_sent_at, urgent_alert_sent_at, fetched_at)
+			         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			if _, err := s.db.ExecContext(ctx, s.q(stmt),
 				uuid.NewString(), studentID, b.WilmaID, b.Title, b.Subtitle, b.Author, s.formatTSPtr(b.PublishedAt),
-				boolArg(s.dialect, b.Pinned), boolArg(s.dialect, b.Archived), b.Body, string(resJSON), hash, now); err != nil {
+				boolArg(s.dialect, b.Pinned), boolArg(s.dialect, b.Archived), b.Body, string(resJSON), hash, silentTS, silentTS, now); err != nil {
 				return diff, fmt.Errorf("insert bulletin %d: %w", b.WilmaID, err)
 			}
 			diff.NewBulletins++
@@ -719,12 +742,13 @@ func (s *DBStore) UpsertFetchResult(ctx context.Context, studentID string, today
 			gradedAt = now
 		}
 		if errors.Is(err, sql.ErrNoRows) {
+			silentTS := silentNotifAt(e.Date)
 			stmt := `INSERT INTO exams
-			         (id, student_id, wilma_id, exam_date, exam_time, name, subject, subject_code, topic_raw, teacher, grade_raw, grade_numeric, score_pct, grade_kind, verbal_grade_raw, seen_in_wilma_date, graded_at, fetched_at)
-			         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			         (id, student_id, wilma_id, exam_date, exam_time, name, subject, subject_code, topic_raw, teacher, grade_raw, grade_numeric, score_pct, grade_kind, verbal_grade_raw, seen_in_wilma_date, graded_at, digest_sent_at, urgent_alert_sent_at, fetched_at)
+			         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			if _, err := s.db.ExecContext(ctx, s.q(stmt),
 				uuid.NewString(), studentID, e.WilmaID, e.Date, e.Time, e.Name, e.Subject, e.SubjectCode, e.Topic, e.Teacher,
-				e.Grade, norm.GradeNumeric, norm.ScorePct, string(norm.Kind), e.VerbalGrade, seenArg, gradedAt, now); err != nil {
+				e.Grade, norm.GradeNumeric, norm.ScorePct, string(norm.Kind), e.VerbalGrade, seenArg, gradedAt, silentTS, silentTS, now); err != nil {
 				return diff, fmt.Errorf("insert exam: %w", err)
 			}
 			diff.NewExams++
@@ -783,13 +807,15 @@ func (s *DBStore) UpsertFetchResult(ctx context.Context, studentID string, today
 
 	// 6. Homework
 	for _, hw := range res.Homework {
-		if hw.Date == "" || hw.Homework == "" {
+		hwText := strings.TrimSpace(hw.Homework)
+		if hw.Date == "" || hwText == "" || hwText == "-" {
 			continue
 		}
-		stmt := `INSERT INTO homework_items (id, student_id, homework_date, subject, subject_code, teacher, homework_raw, fetched_at)
-		         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (student_id, homework_date, subject, homework_raw) DO NOTHING`
+		silentTS := silentNotifAt(hw.Date)
+		stmt := `INSERT INTO homework_items (id, student_id, homework_date, subject, subject_code, teacher, homework_raw, digest_sent_at, fetched_at)
+		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (student_id, homework_date, subject, homework_raw) DO NOTHING`
 		execRes, err := s.db.ExecContext(ctx, s.q(stmt),
-			uuid.NewString(), studentID, hw.Date, hw.Subject, hw.SubjectCode, hw.Teacher, hw.Homework, now)
+			uuid.NewString(), studentID, hw.Date, hw.Subject, hw.SubjectCode, hw.Teacher, hwText, silentTS, now)
 		if err == nil {
 			if n, _ := execRes.RowsAffected(); n > 0 {
 				diff.NewHomework++
@@ -803,13 +829,14 @@ func (s *DBStore) UpsertFetchResult(ctx context.Context, studentID string, today
 			continue
 		}
 		sentiment, unexplained := classifyLessonNoteHeuristic(ln.TypeLabel, ln.Note)
+		silentTS := silentNotifAt(ln.Date)
 		stmt := `INSERT INTO lesson_notes
-		         (id, student_id, note_date, start_time, end_time, subject, type_label, type_class, teacher, note_raw, sentiment, is_unexplained_absence, fetched_at)
-		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		         (id, student_id, note_date, start_time, end_time, subject, type_label, type_class, teacher, note_raw, sentiment, is_unexplained_absence, digest_sent_at, urgent_alert_sent_at, fetched_at)
+		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		         ON CONFLICT (student_id, note_date, start_time, subject, type_label, note_raw) DO NOTHING`
 		execRes, err := s.db.ExecContext(ctx, s.q(stmt),
 			uuid.NewString(), studentID, ln.Date, ln.Start, ln.End, ln.Subject, ln.TypeLabel, ln.TypeClass, ln.Teacher, ln.Note,
-			sentiment, boolArg(s.dialect, unexplained), now)
+			sentiment, boolArg(s.dialect, unexplained), silentTS, silentTS, now)
 		if err == nil {
 			if n, _ := execRes.RowsAffected(); n > 0 {
 				diff.NewLessonNotes++
@@ -994,7 +1021,7 @@ func (s *DBStore) ListUpcomingExams(ctx context.Context, studentID, fromDate str
 	}
 	toDate := fromT.AddDate(0, 0, days).Format("2006-01-02")
 	rows, err := s.db.QueryContext(ctx, s.q(`
-		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, e.subject, COALESCE(tc.translated_text, ''),
+		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, COALESCE(it.translated_title, ''), e.subject, COALESCE(tc.translated_text, ''),
 		       e.subject_code, e.topic_raw, COALESCE(it.translated_body, ''), e.teacher, e.grade_raw, e.grade_numeric, e.score_pct,
 		       e.grade_kind, e.verbal_grade_raw, COALESCE(it.summary, ''), e.seen_in_wilma_date
 		FROM exams e
@@ -1011,7 +1038,7 @@ func (s *DBStore) ListUpcomingExams(ctx context.Context, studentID, fromDate str
 
 func (s *DBStore) ListRecentGrades(ctx context.Context, studentID, sinceDate, language string) ([]store.ExamView, []store.CourseAssessment, error) {
 	rows, err := s.db.QueryContext(ctx, s.q(`
-		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, e.subject, COALESCE(tc.translated_text, ''),
+		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, COALESCE(it.translated_title, ''), e.subject, COALESCE(tc.translated_text, ''),
 		       e.subject_code, e.topic_raw, COALESCE(it.translated_body, ''), e.teacher, e.grade_raw, e.grade_numeric, e.score_pct,
 		       e.grade_kind, e.verbal_grade_raw, COALESCE(it.summary, ''), e.seen_in_wilma_date
 		FROM exams e
@@ -1068,7 +1095,7 @@ func scanExamRows(rows *sql.Rows) ([]store.ExamView, error) {
 		var e store.ExamView
 		var dt, seen any
 		var gn, sp sql.NullFloat64
-		if err := rows.Scan(&e.ID, &e.StudentID, &e.WilmaID, &dt, &e.Time, &e.Name, &e.Subject, &e.SubjectTranslated,
+		if err := rows.Scan(&e.ID, &e.StudentID, &e.WilmaID, &dt, &e.Time, &e.Name, &e.NameTranslated, &e.Subject, &e.SubjectTranslated,
 			&e.SubjectCode, &e.TopicRaw, &e.TopicTranslated, &e.Teacher, &e.GradeRaw, &gn, &sp, &e.GradeKind,
 			&e.VerbalGradeRaw, &e.VerbalGradeTranslated, &seen); err != nil {
 			return nil, err
@@ -1281,7 +1308,7 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 		return miss
 	}
 
-	var candidates []store.AnalyzeCandidate
+	var msgCands, bulCands, noteCands, hwCands, examCands []store.AnalyzeCandidate
 
 	// 1. Screened messages
 	mRows, err := s.db.QueryContext(ctx, s.q(`
@@ -1300,7 +1327,7 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 			if ts := parseTS(sentAt); !ts.IsZero() {
 				sentDate = ts.Format("2006-01-02 (Monday)")
 			}
-			candidates = append(candidates, store.AnalyzeCandidate{
+			msgCands = append(msgCands, store.AnalyzeCandidate{
 				ItemKind: "message", ItemID: id, StudentID: stuID, StudentName: stuName, ClassName: cls,
 				Sender: sender, SentDate: sentDate, Title: subj, Body: body, ExtraContext: replies, ContentHash: ch,
 			})
@@ -1313,7 +1340,7 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 		SELECT b.id, b.student_id, s.full_name, s.class_name, b.author, b.published_at, b.title, b.body_raw, b.content_hash
 		FROM bulletins b JOIN students s ON s.id = b.student_id
 		WHERE b.screened_at IS NOT NULL
-		ORDER BY b.fetched_at DESC LIMIT ?`), limit*2)
+		ORDER BY COALESCE(b.published_at, b.fetched_at) DESC LIMIT ?`), limit*2)
 	if err == nil {
 		for bRows.Next() {
 			var id, stuID, stuName, cls, author, title, body, ch string
@@ -1325,7 +1352,7 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 			if ts := parseTS(pubAt); !ts.IsZero() {
 				sentDate = ts.Format("2006-01-02 (Monday)")
 			}
-			candidates = append(candidates, store.AnalyzeCandidate{
+			bulCands = append(bulCands, store.AnalyzeCandidate{
 				ItemKind: "bulletin", ItemID: id, StudentID: stuID, StudentName: stuName, ClassName: cls,
 				Sender: author, SentDate: sentDate, Title: title, Body: body, ContentHash: ch,
 			})
@@ -1345,7 +1372,7 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 			if nRows.Scan(&id, &stuID, &stuName, &cls, &teacher, &lbl, &note) != nil {
 				continue
 			}
-			candidates = append(candidates, store.AnalyzeCandidate{
+			noteCands = append(noteCands, store.AnalyzeCandidate{
 				ItemKind: "lesson_note", ItemID: id, StudentID: stuID, StudentName: stuName, ClassName: cls,
 				Sender: teacher, Title: lbl, Body: note, ContentHash: contentHash(lbl, note),
 			})
@@ -1353,10 +1380,11 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 		nRows.Close()
 	}
 
-	// 4. Homework
+	// 4. Homework (skip trivial "-" placeholders)
 	hRows, err := s.db.QueryContext(ctx, s.q(`
 		SELECT h.id, h.student_id, s.full_name, s.class_name, h.teacher, h.subject, h.homework_raw
 		FROM homework_items h JOIN students s ON s.id = h.student_id
+		WHERE h.homework_raw <> '' AND h.homework_raw <> '-'
 		ORDER BY h.homework_date DESC LIMIT ?`), limit*2)
 	if err == nil {
 		for hRows.Next() {
@@ -1364,7 +1392,7 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 			if hRows.Scan(&id, &stuID, &stuName, &cls, &teacher, &subj, &hw) != nil {
 				continue
 			}
-			candidates = append(candidates, store.AnalyzeCandidate{
+			hwCands = append(hwCands, store.AnalyzeCandidate{
 				ItemKind: "homework", ItemID: id, StudentID: stuID, StudentName: stuName, ClassName: cls,
 				Sender: teacher, Title: subj, Body: hw, ContentHash: contentHash(subj, hw),
 			})
@@ -1372,19 +1400,20 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 		hRows.Close()
 	}
 
-	// 5. Exams with topic or verbal feedback
+	// 5. Upcoming & recent exams (translate exam names, topics, and verbal grades)
+	examSince := time.Now().UTC().AddDate(0, 0, -21).Format("2006-01-02")
 	eRows, err := s.db.QueryContext(ctx, s.q(`
 		SELECT e.id, e.student_id, s.full_name, s.class_name, e.teacher, e.name, e.topic_raw, e.verbal_grade_raw
 		FROM exams e JOIN students s ON s.id = e.student_id
-		WHERE e.topic_raw <> '' OR e.verbal_grade_raw <> ''
-		ORDER BY e.exam_date DESC LIMIT ?`), limit*2)
+		WHERE (e.name <> '' OR e.topic_raw <> '' OR e.verbal_grade_raw <> '') AND e.exam_date >= ?
+		ORDER BY e.exam_date DESC LIMIT ?`), examSince, limit*2)
 	if err == nil {
 		for eRows.Next() {
 			var id, stuID, stuName, cls, teacher, name, topic, verbal string
 			if eRows.Scan(&id, &stuID, &stuName, &cls, &teacher, &name, &topic, &verbal) != nil {
 				continue
 			}
-			candidates = append(candidates, store.AnalyzeCandidate{
+			examCands = append(examCands, store.AnalyzeCandidate{
 				ItemKind: "exam", ItemID: id, StudentID: stuID, StudentName: stuName, ClassName: cls,
 				Sender: teacher, Title: name, Body: topic, ExtraContext: verbal, ContentHash: contentHash(name, topic, verbal),
 			})
@@ -1392,14 +1421,29 @@ func (s *DBStore) ListPendingAnalyze(ctx context.Context, languages []string, li
 		eRows.Close()
 	}
 
-	// Now all outer rows are closed; safely check missing languages per candidate.
-	for _, c := range candidates {
-		if len(out) >= limit {
-			break
+	// Interleave candidates round-robin across all 5 entity kinds so messages never starve
+	// bulletins, homework, upcoming exams, or lesson notes.
+	buckets := [][]store.AnalyzeCandidate{msgCands, bulCands, hwCands, examCands, noteCands}
+	idx := make([]int, len(buckets))
+	for len(out) < limit {
+		progressed := false
+		for b := range buckets {
+			for idx[b] < len(buckets[b]) {
+				c := buckets[b][idx[b]]
+				idx[b]++
+				if miss := missingFor(c.ItemKind, c.ItemID, c.ContentHash); len(miss) > 0 {
+					c.MissingLanguages = miss
+					out = append(out, c)
+					progressed = true
+					break
+				}
+			}
+			if len(out) >= limit {
+				break
+			}
 		}
-		if miss := missingFor(c.ItemKind, c.ItemID, c.ContentHash); len(miss) > 0 {
-			c.MissingLanguages = miss
-			out = append(out, c)
+		if !progressed {
+			break
 		}
 	}
 
@@ -1574,33 +1618,43 @@ func (s *DBStore) ListUntranslatedLabels(ctx context.Context, languages []string
 
 func (s *DBStore) ListPendingUrgentAlerts(ctx context.Context, cfg config.RuntimeConfig, languages []string) ([]store.UrgentAlertItem, error) {
 	var out []store.UrgentAlertItem
+	nowUTC := time.Now().UTC()
+	msgCutoff := s.formatTS(nowUTC.Add(-48 * time.Hour))
+	noteCutoff := nowUTC.AddDate(0, 0, -7).Format("2006-01-02")
+	examCutoff := nowUTC.AddDate(0, 0, -14).Format("2006-01-02")
 
-	loadSummaries := func(kind, id, fallback string) map[string]string {
-		m := make(map[string]string)
-		rows, err := s.db.QueryContext(ctx, s.q(`SELECT language, COALESCE(NULLIF(summary, ''), NULLIF(translated_body, ''), translated_title) FROM item_translations WHERE item_kind = ? AND item_id = ?`), kind, id)
+	loadTranslations := func(kind, id, fallback string) (titles map[string]string, summaries map[string]string) {
+		titles = make(map[string]string)
+		summaries = make(map[string]string)
+		rows, err := s.db.QueryContext(ctx, s.q(`SELECT language, COALESCE(translated_title, ''), COALESCE(NULLIF(summary, ''), NULLIF(translated_body, ''), translated_title) FROM item_translations WHERE item_kind = ? AND item_id = ?`), kind, id)
 		if err == nil {
 			defer rows.Close()
 			for rows.Next() {
-				var l, txt string
-				if rows.Scan(&l, &txt) == nil && txt != "" {
-					m[l] = txt
+				var l, title, txt string
+				if rows.Scan(&l, &title, &txt) == nil {
+					if title != "" {
+						titles[l] = title
+					}
+					if txt != "" {
+						summaries[l] = txt
+					}
 				}
 			}
 		}
 		for _, l := range languages {
-			if m[l] == "" {
-				m[l] = fallback
+			if summaries[l] == "" {
+				summaries[l] = fallback
 			}
 		}
-		return m
+		return titles, summaries
 	}
 
 	if cfg.AlertOnHighUrgencyMessage {
 		rows, err := s.db.QueryContext(ctx, s.q(`
 			SELECT m.id, m.student_id, s.full_name, m.urgency, m.subject, m.deadline, m.suggested_reply_fi
 			FROM school_messages m JOIN students s ON s.id = m.student_id
-			WHERE m.urgent_alert_sent_at IS NULL AND m.screened_at IS NOT NULL AND m.urgency IN ('CRITICAL', 'HIGH')
-			ORDER BY m.sent_at DESC LIMIT 20`))
+			WHERE m.urgent_alert_sent_at IS NULL AND m.screened_at IS NOT NULL AND m.urgency IN ('CRITICAL', 'HIGH') AND m.sent_at >= ?
+			ORDER BY m.sent_at DESC LIMIT 20`), msgCutoff)
 		if err == nil {
 			for rows.Next() {
 				var id, stuID, stuName, urg, subj, reply string
@@ -1626,8 +1680,8 @@ func (s *DBStore) ListPendingUrgentAlerts(ctx context.Context, cfg config.Runtim
 		rows, err := s.db.QueryContext(ctx, s.q(`
 			SELECT n.id, n.student_id, s.full_name, n.note_date, n.subject, n.type_label, n.note_raw
 			FROM lesson_notes n JOIN students s ON s.id = n.student_id
-			WHERE n.urgent_alert_sent_at IS NULL AND n.is_unexplained_absence = ?
-			ORDER BY n.note_date DESC LIMIT 20`), boolArg(s.dialect, true))
+			WHERE n.urgent_alert_sent_at IS NULL AND n.is_unexplained_absence = ? AND n.note_date >= ?
+			ORDER BY n.note_date DESC LIMIT 20`), boolArg(s.dialect, true), noteCutoff)
 		if err == nil {
 			for rows.Next() {
 				var id, stuID, stuName, subj, lbl, note string
@@ -1652,14 +1706,14 @@ func (s *DBStore) ListPendingUrgentAlerts(ctx context.Context, cfg config.Runtim
 		rows, err := s.db.QueryContext(ctx, s.q(`
 			SELECT e.id, e.student_id, s.full_name, e.exam_date, e.subject, e.name, e.grade_raw
 			FROM exams e JOIN students s ON s.id = e.student_id
-			WHERE e.urgent_alert_sent_at IS NULL AND e.grade_raw <> '' AND e.graded_at IS NOT NULL
-			ORDER BY e.exam_date DESC LIMIT 20`))
+			WHERE e.urgent_alert_sent_at IS NULL AND e.grade_raw <> '' AND e.graded_at IS NOT NULL AND e.exam_date >= ?
+			ORDER BY e.exam_date DESC LIMIT 20`), examCutoff)
 		if err == nil {
 			for rows.Next() {
 				var id, stuID, stuName, subj, name, gr string
 				var dt any
 				if rows.Scan(&id, &stuID, &stuName, &dt, &subj, &name, &gr) == nil {
-					title := fmt.Sprintf("%s %s: %s", subj, name, gr)
+					title := strings.TrimSpace(fmt.Sprintf("%s %s: %s", subj, name, gr))
 					out = append(out, store.UrgentAlertItem{
 						ItemKind:    "exam",
 						ItemID:      id,
@@ -1674,7 +1728,7 @@ func (s *DBStore) ListPendingUrgentAlerts(ctx context.Context, cfg config.Runtim
 		}
 	}
 	for i := range out {
-		out[i].SummaryByLang = loadSummaries(out[i].ItemKind, out[i].ItemID, out[i].Title)
+		out[i].TitleByLang, out[i].SummaryByLang = loadTranslations(out[i].ItemKind, out[i].ItemID, out[i].Title)
 	}
 	return out, nil
 }
@@ -1710,6 +1764,14 @@ func (s *DBStore) BuildDigestPayload(ctx context.Context, studentID, date, nextS
 		Language: language,
 	}
 
+	digestT, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		digestT = time.Now().UTC()
+	}
+	recent7dTS := s.formatTS(digestT.AddDate(0, 0, -7))
+	recent7dDate := digestT.AddDate(0, 0, -7).Format("2006-01-02")
+	recent14dDate := digestT.AddDate(0, 0, -14).Format("2006-01-02")
+
 	sentFilter := " AND m.digest_sent_at IS NULL"
 	if includeAlreadySent {
 		sentFilter = ""
@@ -1721,8 +1783,8 @@ func (s *DBStore) BuildDigestPayload(ctx context.Context, studentID, date, nextS
 		       COALESCE(it.action_items_json, '[]'), (m.acked_at IS NOT NULL)
 		FROM school_messages m
 		LEFT JOIN item_translations it ON it.item_kind = 'message' AND it.item_id = m.id AND it.language = ?
-		WHERE m.student_id = ?`+sentFilter+`
-		ORDER BY m.sent_at DESC LIMIT 15`), language, studentID)
+		WHERE m.student_id = ? AND m.sent_at >= ?`+sentFilter+`
+		ORDER BY m.sent_at DESC LIMIT 15`), language, studentID, recent7dTS)
 	if err == nil {
 		for mRows.Next() {
 			var mv store.MessageView
@@ -1750,8 +1812,8 @@ func (s *DBStore) BuildDigestPayload(ctx context.Context, studentID, date, nextS
 		       COALESCE(it.action_items_json, '[]'), (b.acked_at IS NOT NULL)
 		FROM bulletins b
 		LEFT JOIN item_translations it ON it.item_kind = 'bulletin' AND it.item_id = b.id AND it.language = ?
-		WHERE b.student_id = ? AND b.archived = ?`+bFilter+`
-		ORDER BY b.fetched_at DESC LIMIT 10`), language, studentID, boolArg(s.dialect, false))
+		WHERE b.student_id = ? AND b.archived = ? AND COALESCE(b.published_at, b.fetched_at) >= ?`+bFilter+`
+		ORDER BY COALESCE(b.published_at, b.fetched_at) DESC LIMIT 10`), language, studentID, boolArg(s.dialect, false), recent7dTS)
 	if err == nil {
 		for bRows.Next() {
 			var bv store.BulletinView
@@ -1770,20 +1832,20 @@ func (s *DBStore) BuildDigestPayload(ctx context.Context, studentID, date, nextS
 		bRows.Close()
 	}
 
-	// New grades (unsent or recent 14 days when forced)
+	// New grades (recent 14 days so historical backfills never spam the digest)
 	eFilter := " AND e.digest_sent_at IS NULL"
 	if includeAlreadySent {
 		eFilter = ""
 	}
 	eRows, err := s.db.QueryContext(ctx, s.q(`
-		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, e.subject, COALESCE(tc.translated_text, ''),
+		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, COALESCE(it.translated_title, ''), e.subject, COALESCE(tc.translated_text, ''),
 		       e.subject_code, e.topic_raw, COALESCE(it.translated_body, ''), e.teacher, e.grade_raw, e.grade_numeric, e.score_pct,
 		       e.grade_kind, e.verbal_grade_raw, COALESCE(it.summary, ''), e.seen_in_wilma_date
 		FROM exams e
 		LEFT JOIN translation_cache tc ON tc.source_text = e.subject AND tc.language = ? AND tc.context = 'subject'
 		LEFT JOIN item_translations it ON it.item_kind = 'exam' AND it.item_id = e.id AND it.language = ?
-		WHERE e.student_id = ? AND e.grade_raw <> ''`+eFilter+`
-		ORDER BY e.exam_date DESC LIMIT 10`), language, language, studentID)
+		WHERE e.student_id = ? AND e.grade_raw <> '' AND e.exam_date >= ?`+eFilter+`
+		ORDER BY e.exam_date DESC LIMIT 10`), language, language, studentID, recent14dDate)
 	if err == nil {
 		p.NewGrades, _ = scanExamRows(eRows)
 		eRows.Close()
@@ -1800,8 +1862,8 @@ func (s *DBStore) BuildDigestPayload(ctx context.Context, studentID, date, nextS
 		FROM homework_items h
 		LEFT JOIN translation_cache tc ON tc.source_text = h.subject AND tc.language = ? AND tc.context = 'subject'
 		LEFT JOIN item_translations it ON it.item_kind = 'homework' AND it.item_id = h.id AND it.language = ?
-		WHERE h.student_id = ?`+hFilter+`
-		ORDER BY h.homework_date DESC LIMIT 10`), language, language, studentID)
+		WHERE h.student_id = ? AND h.homework_date >= ? AND h.homework_raw <> '-'`+hFilter+`
+		ORDER BY h.homework_date DESC LIMIT 10`), language, language, studentID, recent7dDate)
 	if err == nil {
 		for hRows.Next() {
 			var h store.HomeworkView
@@ -1827,8 +1889,8 @@ func (s *DBStore) BuildDigestPayload(ctx context.Context, studentID, date, nextS
 		LEFT JOIN translation_cache ts ON ts.source_text = n.subject AND ts.language = ? AND ts.context = 'subject'
 		LEFT JOIN translation_cache tt ON tt.source_text = n.type_label AND tt.language = ? AND tt.context = 'lesson_note_type'
 		LEFT JOIN item_translations it ON it.item_kind = 'lesson_note' AND it.item_id = n.id AND it.language = ?
-		WHERE n.student_id = ?`+nFilter+`
-		ORDER BY n.note_date DESC LIMIT 15`), language, language, language, studentID)
+		WHERE n.student_id = ? AND n.note_date >= ?`+nFilter+`
+		ORDER BY n.note_date DESC LIMIT 15`), language, language, language, studentID, recent7dDate)
 	if err == nil {
 		for nRows.Next() {
 			var ln store.LessonNoteView
@@ -1922,7 +1984,7 @@ func (s *DBStore) BuildMonthlyInput(ctx context.Context, studentID string, year 
 	}
 
 	eRows, err := s.db.QueryContext(ctx, s.q(`
-		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, e.subject, COALESCE(tc.translated_text, ''),
+		SELECT e.id, e.student_id, e.wilma_id, e.exam_date, e.exam_time, e.name, COALESCE(it.translated_title, ''), e.subject, COALESCE(tc.translated_text, ''),
 		       e.subject_code, e.topic_raw, COALESCE(it.translated_body, ''), e.teacher, e.grade_raw, e.grade_numeric, e.score_pct,
 		       e.grade_kind, e.verbal_grade_raw, COALESCE(it.summary, ''), e.seen_in_wilma_date
 		FROM exams e

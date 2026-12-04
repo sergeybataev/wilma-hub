@@ -23,6 +23,7 @@ type UrgentAlertMessage struct {
 	StudentName      string
 	Urgency          string
 	Title            string
+	TitleTranslated  string
 	Summary          string
 	Deadline         string
 	SuggestedReplyFI string
@@ -61,10 +62,84 @@ type Notifier interface {
 	StartInteractive(ctx context.Context, targets []store.DeliveryTarget, handler CommandHandler) error
 }
 
-// RenderDigestHTML renders a DailyDigestMessage into clean Telegram-safe HTML (or plain text if escapeHTML=false).
+type digestLabels struct {
+	DigestTitle    string
+	NextSchoolDay  string
+	NoSchool       string
+	LessonsWord    string
+	SchedException string
+	Messages       string
+	Bulletins      string
+	NewGrades      string
+	UpcomingExams  string
+	Topic          string
+	Homework       string
+	LessonNotes    string
+	Deadline       string
+	Action         string
+	DraftReply     string
+}
+
+func labelsForLang(lang string) digestLabels {
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "ru":
+		return digestLabels{
+			DigestTitle:    "Дайджест Wilma",
+			NextSchoolDay:  "Следующий учебный день",
+			NoSchool:       "Уроков нет (изменение)",
+			LessonsWord:    "ур.",
+			SchedException: "Изменение расписания",
+			Messages:       "Сообщения",
+			Bulletins:      "Объявления",
+			NewGrades:      "Новые оценки",
+			UpcomingExams:  "Ближайшие контрольные",
+			Topic:          "Тема",
+			Homework:       "Домашние задания",
+			LessonNotes:    "Заметки с уроков",
+			Deadline:       "Срок",
+			Action:         "Действие",
+			DraftReply:     "Черновик ответа (FI)",
+		}
+	default:
+		return digestLabels{
+			DigestTitle:    "Wilma Daily Digest",
+			NextSchoolDay:  "Next school day",
+			NoSchool:       "No school (override)",
+			LessonsWord:    "lessons",
+			SchedException: "Schedule exception",
+			Messages:       "Messages",
+			Bulletins:      "Bulletins",
+			NewGrades:      "New Grades",
+			UpcomingExams:  "Upcoming Exams",
+			Topic:          "Topic",
+			Homework:       "Homework",
+			LessonNotes:    "Lesson Notes",
+			Deadline:       "Deadline",
+			Action:         "Action",
+			DraftReply:     "Draft reply (FI)",
+		}
+	}
+}
+
+// withOriginal formats a translated text followed by the original Finnish text in parentheses:
+// "Translation (Original)". Returns whichever is non-empty if the other is blank or identical.
+func withOriginal(translated, original string) string {
+	t := strings.TrimSpace(translated)
+	o := strings.TrimSpace(original)
+	if t == "" {
+		return o
+	}
+	if o == "" || strings.EqualFold(t, o) || strings.Contains(t, "("+o+")") {
+		return t
+	}
+	return fmt.Sprintf("%s (%s)", t, o)
+}
+
+// RenderDigestHTML renders a DailyDigestMessage into clean Telegram-safe HTML.
 func RenderDigestHTML(d DailyDigestMessage) string {
+	lbl := labelsForLang(d.Language)
 	var b strings.Builder
-	fmt.Fprintf(&b, "<b>Wilma Daily Digest — %s</b>\n", html.EscapeString(d.Date))
+	fmt.Fprintf(&b, "<b>%s — %s</b>\n", html.EscapeString(lbl.DigestTitle), html.EscapeString(d.Date))
 
 	for _, p := range d.Payloads {
 		fmt.Fprintf(&b, "\n<b>%s</b>", html.EscapeString(p.Student.DisplayName()))
@@ -76,16 +151,21 @@ func RenderDigestHTML(d DailyDigestMessage) string {
 		// Next school day schedule
 		if p.NextDayPlan != nil && (p.NextDayPlan.IsSchoolDay || p.NextDayPlan.HasScheduleOverride) {
 			if p.NextDayPlan.HasScheduleOverride && !p.NextDayPlan.IsSchoolDay {
-				fmt.Fprintf(&b, "Next school day (%s): <b>No school (override)</b> — %s\n",
-					html.EscapeString(p.NextDayPlan.Date), html.EscapeString(p.NextDayPlan.ScheduleOverrideReason))
+				fmt.Fprintf(&b, "%s (%s): <b>%s</b> — %s\n",
+					html.EscapeString(lbl.NextSchoolDay),
+					html.EscapeString(p.NextDayPlan.Date),
+					html.EscapeString(lbl.NoSchool),
+					html.EscapeString(p.NextDayPlan.ScheduleOverrideReason))
 			} else {
-				fmt.Fprintf(&b, "Next school day (%s): <b>%s–%s</b> (%d lessons)",
+				fmt.Fprintf(&b, "%s (%s): <b>%s–%s</b> (%d %s)",
+					html.EscapeString(lbl.NextSchoolDay),
 					html.EscapeString(p.NextDayPlan.Date),
 					html.EscapeString(p.NextDayPlan.FirstLessonStart),
 					html.EscapeString(p.NextDayPlan.LastLessonEnd),
-					p.NextDayPlan.LessonCount)
+					p.NextDayPlan.LessonCount,
+					html.EscapeString(lbl.LessonsWord))
 				if p.NextDayPlan.HasScheduleOverride {
-					fmt.Fprintf(&b, " [Schedule exception: %s]", html.EscapeString(p.NextDayPlan.ScheduleOverrideReason))
+					fmt.Fprintf(&b, " [%s: %s]", html.EscapeString(lbl.SchedException), html.EscapeString(p.NextDayPlan.ScheduleOverrideReason))
 				}
 				if p.NextDayPlan.LocationOverride != "" {
 					fmt.Fprintf(&b, " @ %s", html.EscapeString(p.NextDayPlan.LocationOverride))
@@ -114,37 +194,35 @@ func RenderDigestHTML(d DailyDigestMessage) string {
 
 		// Messages
 		if len(p.Messages) > 0 {
-			b.WriteString("\n<b>Messages:</b>\n")
+			fmt.Fprintf(&b, "\n<b>%s:</b>\n", html.EscapeString(lbl.Messages))
 			for _, m := range p.Messages {
-				title := m.TranslatedSubject
-				if title == "" {
-					title = m.Subject
-				}
+				title := withOriginal(m.TranslatedSubject, m.Subject)
 				badge := urgencyEmoji(m.Urgency)
-				fmt.Fprintf(&b, "%s <b>%s</b> (%s)\n", badge, html.EscapeString(title), html.EscapeString(m.SenderName))
+				if m.SenderName != "" {
+					fmt.Fprintf(&b, "%s <b>%s</b> — %s\n", badge, html.EscapeString(title), html.EscapeString(m.SenderName))
+				} else {
+					fmt.Fprintf(&b, "%s <b>%s</b>\n", badge, html.EscapeString(title))
+				}
 				if m.Summary != "" {
 					fmt.Fprintf(&b, "  %s\n", html.EscapeString(m.Summary))
 				}
 				if m.Deadline != "" {
-					fmt.Fprintf(&b, "  Deadline: <b>%s</b>\n", html.EscapeString(m.Deadline))
+					fmt.Fprintf(&b, "  %s: <b>%s</b>\n", html.EscapeString(lbl.Deadline), html.EscapeString(m.Deadline))
 				}
 				for _, act := range m.ActionItems {
-					fmt.Fprintf(&b, "  • Action: %s\n", html.EscapeString(act))
+					fmt.Fprintf(&b, "  • %s: %s\n", html.EscapeString(lbl.Action), html.EscapeString(act))
 				}
 				if m.NeedsReply && m.SuggestedReplyFI != "" {
-					fmt.Fprintf(&b, "  Draft reply (FI): <code>%s</code>\n", html.EscapeString(m.SuggestedReplyFI))
+					fmt.Fprintf(&b, "  %s: <code>%s</code>\n", html.EscapeString(lbl.DraftReply), html.EscapeString(m.SuggestedReplyFI))
 				}
 			}
 		}
 
 		// Bulletins
 		if len(p.Bulletins) > 0 {
-			b.WriteString("\n<b>Bulletins:</b>\n")
+			fmt.Fprintf(&b, "\n<b>%s:</b>\n", html.EscapeString(lbl.Bulletins))
 			for _, bl := range p.Bulletins {
-				title := bl.TranslatedTitle
-				if title == "" {
-					title = bl.Title
-				}
+				title := withOriginal(bl.TranslatedTitle, bl.Title)
 				fmt.Fprintf(&b, "• <b>%s</b>\n", html.EscapeString(title))
 				if bl.Summary != "" {
 					fmt.Fprintf(&b, "  %s\n", html.EscapeString(bl.Summary))
@@ -154,73 +232,72 @@ func RenderDigestHTML(d DailyDigestMessage) string {
 
 		// New Grades
 		if len(p.NewGrades) > 0 {
-			b.WriteString("\n<b>New Grades:</b>\n")
+			fmt.Fprintf(&b, "\n<b>%s:</b>\n", html.EscapeString(lbl.NewGrades))
 			for _, g := range p.NewGrades {
-				subj := g.SubjectTranslated
-				if subj == "" {
-					subj = g.Subject
+				subj := withOriginal(g.SubjectTranslated, g.Subject)
+				examName := withOriginal(g.NameTranslated, g.Name)
+				if examName != "" {
+					fmt.Fprintf(&b, "• %s — %s: <b>%s</b> [%s]\n", html.EscapeString(subj), html.EscapeString(examName), html.EscapeString(g.GradeRaw), html.EscapeString(g.Date))
+				} else {
+					fmt.Fprintf(&b, "• %s: <b>%s</b> [%s]\n", html.EscapeString(subj), html.EscapeString(g.GradeRaw), html.EscapeString(g.Date))
 				}
-				fmt.Fprintf(&b, "• %s — %s: <b>%s</b> (%s)\n", html.EscapeString(subj), html.EscapeString(g.Name), html.EscapeString(g.GradeRaw), html.EscapeString(g.Date))
-				if g.VerbalGradeTranslated != "" {
-					fmt.Fprintf(&b, "  %s\n", html.EscapeString(g.VerbalGradeTranslated))
-				} else if g.VerbalGradeRaw != "" {
-					fmt.Fprintf(&b, "  %s\n", html.EscapeString(g.VerbalGradeRaw))
+				verbal := withOriginal(g.VerbalGradeTranslated, g.VerbalGradeRaw)
+				if verbal != "" {
+					fmt.Fprintf(&b, "  %s\n", html.EscapeString(verbal))
 				}
 			}
 		}
 
 		// Upcoming Exams
 		if len(p.UpcomingExams) > 0 {
-			b.WriteString("\n<b>Upcoming Exams:</b>\n")
+			fmt.Fprintf(&b, "\n<b>%s:</b>\n", html.EscapeString(lbl.UpcomingExams))
 			for _, ex := range p.UpcomingExams {
-				subj := ex.SubjectTranslated
-				if subj == "" {
-					subj = ex.Subject
-				}
+				subj := withOriginal(ex.SubjectTranslated, ex.Subject)
+				examName := withOriginal(ex.NameTranslated, ex.Name)
 				when := ex.Date
 				if ex.Time != "" {
 					when += " " + ex.Time
 				}
-				fmt.Fprintf(&b, "• %s — %s (%s)\n", html.EscapeString(when), html.EscapeString(subj), html.EscapeString(ex.Name))
-				if ex.TopicTranslated != "" {
-					fmt.Fprintf(&b, "  Topic: %s\n", html.EscapeString(ex.TopicTranslated))
+				if examName != "" {
+					fmt.Fprintf(&b, "• %s — %s — %s\n", html.EscapeString(when), html.EscapeString(subj), html.EscapeString(examName))
+				} else {
+					fmt.Fprintf(&b, "• %s — %s\n", html.EscapeString(when), html.EscapeString(subj))
+				}
+				topic := withOriginal(ex.TopicTranslated, ex.TopicRaw)
+				if topic != "" {
+					fmt.Fprintf(&b, "  %s: %s\n", html.EscapeString(lbl.Topic), html.EscapeString(topic))
 				}
 			}
 		}
 
 		// Homework
 		if len(p.Homework) > 0 {
-			b.WriteString("\n<b>Homework:</b>\n")
+			var hwLines []string
 			for _, hw := range p.Homework {
-				subj := hw.SubjectTranslated
-				if subj == "" {
-					subj = hw.Subject
+				raw := strings.TrimSpace(hw.HomeworkRaw)
+				if raw == "" || raw == "-" {
+					continue
 				}
-				txt := hw.HomeworkTranslated
-				if txt == "" {
-					txt = hw.HomeworkRaw
+				subj := withOriginal(hw.SubjectTranslated, hw.Subject)
+				txt := withOriginal(hw.HomeworkTranslated, raw)
+				hwLines = append(hwLines, fmt.Sprintf("• %s [%s]: %s\n", html.EscapeString(subj), html.EscapeString(hw.Date), html.EscapeString(txt)))
+			}
+			if len(hwLines) > 0 {
+				fmt.Fprintf(&b, "\n<b>%s:</b>\n", html.EscapeString(lbl.Homework))
+				for _, line := range hwLines {
+					b.WriteString(line)
 				}
-				fmt.Fprintf(&b, "• %s (%s): %s\n", html.EscapeString(subj), html.EscapeString(hw.Date), html.EscapeString(txt))
 			}
 		}
 
 		// Lesson Notes
 		if len(p.LessonNotes) > 0 {
-			b.WriteString("\n<b>Lesson Notes:</b>\n")
+			fmt.Fprintf(&b, "\n<b>%s:</b>\n", html.EscapeString(lbl.LessonNotes))
 			for _, ln := range p.LessonNotes {
-				lbl := ln.TypeLabelTranslated
-				if lbl == "" {
-					lbl = ln.TypeLabel
-				}
-				subj := ln.SubjectTranslated
-				if subj == "" {
-					subj = ln.Subject
-				}
-				note := ln.NoteTranslated
-				if note == "" {
-					note = ln.NoteRaw
-				}
-				line := fmt.Sprintf("• %s %s %s — %s", ln.Date, ln.Start, subj, lbl)
+				noteType := withOriginal(ln.TypeLabelTranslated, ln.TypeLabel)
+				subj := withOriginal(ln.SubjectTranslated, ln.Subject)
+				note := withOriginal(ln.NoteTranslated, ln.NoteRaw)
+				line := fmt.Sprintf("• %s %s %s — %s", ln.Date, ln.Start, subj, noteType)
 				if note != "" {
 					line += ": " + note
 				}
@@ -233,17 +310,18 @@ func RenderDigestHTML(d DailyDigestMessage) string {
 
 // RenderUrgentAlertHTML formats an UrgentAlertMessage for Telegram HTML.
 func RenderUrgentAlertHTML(a UrgentAlertMessage) string {
+	lbl := labelsForLang(a.Language)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s <b>[%s] %s</b>\n", urgencyEmoji(a.Urgency), html.EscapeString(a.Urgency), html.EscapeString(a.StudentName))
-	fmt.Fprintf(&b, "<b>%s</b>\n", html.EscapeString(a.Title))
+	fmt.Fprintf(&b, "<b>%s</b>\n", html.EscapeString(withOriginal(a.TitleTranslated, a.Title)))
 	if a.Summary != "" {
 		fmt.Fprintf(&b, "\n%s\n", html.EscapeString(a.Summary))
 	}
 	if a.Deadline != "" {
-		fmt.Fprintf(&b, "\nDeadline: <b>%s</b>\n", html.EscapeString(a.Deadline))
+		fmt.Fprintf(&b, "\n%s: <b>%s</b>\n", html.EscapeString(lbl.Deadline), html.EscapeString(a.Deadline))
 	}
 	if a.SuggestedReplyFI != "" {
-		fmt.Fprintf(&b, "\nDraft reply (FI):\n<code>%s</code>\n", html.EscapeString(a.SuggestedReplyFI))
+		fmt.Fprintf(&b, "\n%s:\n<code>%s</code>\n", html.EscapeString(lbl.DraftReply), html.EscapeString(a.SuggestedReplyFI))
 	}
 	return strings.TrimSpace(b.String())
 }

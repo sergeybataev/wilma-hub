@@ -313,3 +313,75 @@ func TestEndToEndSeams_SyncOverrideMultiLangDigestAckAndLiveReload(t *testing.T)
 		t.Fatalf("expected live reloaded flash model, got %q", liveCfg.FlashModel)
 	}
 }
+
+type historicalWilma struct{}
+
+func (historicalWilma) DiscoverStudents(_ context.Context, _ wilma.AccountCredentials) ([]wilma.StudentInfo, error) {
+	return []wilma.StudentInfo{{StudentNumber: "55001", Name: "Taylor Example", ClassName: "9A", Role: "guardian"}}, nil
+}
+func (historicalWilma) Fetch(_ context.Context, _ wilma.AccountCredentials, studentNumber string, _ wilma.FetchRequest) (*wilma.FetchResult, error) {
+	return &wilma.FetchResult{
+		StudentNumber:   studentNumber,
+		ClassName:       "9A",
+		FetchedEntities: map[wilma.EntityKind]bool{wilma.EntityMessages: true, wilma.EntityExams: true, wilma.EntityHomework: true},
+		Messages: []wilma.SchoolMessage{
+			{WilmaID: 9001, Folder: "inbox", Subject: "Syksyn liikuntapäivä", SenderName: "Opettaja", SentAt: time.Date(2026, 9, 4, 8, 0, 0, 0, time.UTC), Body: "Liikuntapäivä 4.9."},
+		},
+		Exams: []wilma.Exam{
+			{WilmaID: 9002, Date: "2026-09-10", Subject: "Matematiikka", Name: "Koe 1", Grade: "9+"},
+		},
+		Homework: []wilma.HomeworkItem{
+			{Date: "2026-09-12", Subject: "Biologia", Homework: "Lue kpl 2"},
+		},
+		FetchedAt: time.Now().UTC(),
+	}, nil
+}
+func (historicalWilma) DownloadDocument(_ context.Context, _ wilma.AccountCredentials, _ string, _ wilma.DocumentRef) (*wilma.DownloadedDocument, error) {
+	return nil, nil
+}
+
+func TestBackfillSilencesHistoricalNotifications(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "bf.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer st.Close()
+	if err := store.RunMigrations(ctx, "sqlite", st.DB()); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	t.Setenv("TEST_WILMA_PASS", "dummy")
+	_ = st.UpsertAccount(ctx, store.WilmaAccount{
+		ID: "acct-bf", Label: "Backfill", BaseURL: "https://example.invalid",
+		Username: "parent@example.invalid", PasswordEnv: "TEST_WILMA_PASS", Enabled: true,
+	})
+	_ = st.UpsertDeliveryTarget(ctx, store.DeliveryTarget{
+		ID: "tg-bf", Kind: "telegram", Name: "Test", DestinationID: "999",
+		Language: "ru", ReceiveDailyDigest: true, ReceiveUrgentAlerts: true, Enabled: true,
+	})
+
+	fn := &fakeNotifier{}
+	orch := orchestrator.New(st, historicalWilma{}, nil, &fakeLLM{}, []notifier.Notifier{fn}, nil, nil, "test", nil)
+	if err := orch.Start(ctx); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	rep, err := orch.Sync(ctx, orchestrator.SyncOptions{Profile: wilma.SyncProfileBackfill, RunIntelligence: true})
+	if err != nil {
+		t.Fatalf("backfill sync: %v", err)
+	}
+	if rep.NewMessages != 1 || rep.NewGrades != 1 || rep.NewHomework != 1 {
+		t.Fatalf("expected historical data stored in DB, got %+v", rep)
+	}
+	if rep.UrgentAlertsSent != 0 || len(fn.alerts) != 0 {
+		t.Fatalf("expected 0 urgent alerts during backfill, got report=%d alerts=%d", rep.UrgentAlertsSent, len(fn.alerts))
+	}
+
+	dig, err := orch.SendDailyDigests(ctx, orchestrator.DigestOptions{Date: "2026-12-10"})
+	if err != nil {
+		t.Fatalf("send digest: %v", err)
+	}
+	if dig.TargetsDelivered != 0 || dig.ItemsIncluded != 0 || len(fn.digests) != 0 {
+		t.Fatalf("expected 0 digest notifications for historical backfill items, got %+v", dig)
+	}
+}

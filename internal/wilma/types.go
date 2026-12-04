@@ -204,6 +204,7 @@ type DownloadedDocument struct {
 type FetchResult struct {
 	StudentNumber     string
 	ClassName         string
+	IsBackfill        bool
 	FetchedEntities   map[EntityKind]bool
 	Schedule          []ScheduleLesson
 	ScheduleFrom      string

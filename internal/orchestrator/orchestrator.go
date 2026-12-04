@@ -417,6 +417,9 @@ func (o *Orchestrator) Sync(ctx context.Context, opts SyncOptions) (*SyncReport,
 				continue
 			}
 			report.Warnings = append(report.Warnings, fetchRes.Warnings...)
+			if profile == wilma.SyncProfileBackfill {
+				fetchRes.IsBackfill = true
+			}
 			diff, err := o.store.UpsertFetchResult(ctx, st.ID, todayStr, fetchRes)
 			if err != nil {
 				report.Warnings = append(report.Warnings, fmt.Sprintf("student %s persist: %v", st.DisplayName(), err))
@@ -457,11 +460,13 @@ func (o *Orchestrator) Sync(ctx context.Context, opts SyncOptions) (*SyncReport,
 		if err != nil {
 			report.Warnings = append(report.Warnings, fmt.Sprintf("intelligence: %v", err))
 		}
-		sent, err := o.DispatchUrgentAlerts(ctx, schedChanges)
-		if err != nil {
-			report.Warnings = append(report.Warnings, fmt.Sprintf("urgent alerts: %v", err))
+		if profile != wilma.SyncProfileBackfill {
+			sent, err := o.DispatchUrgentAlerts(ctx, schedChanges)
+			if err != nil {
+				report.Warnings = append(report.Warnings, fmt.Sprintf("urgent alerts: %v", err))
+			}
+			report.UrgentAlertsSent = sent
 		}
-		report.UrgentAlertsSent = sent
 	}
 
 	o.refreshGauges(ctx)
@@ -799,6 +804,7 @@ func (o *Orchestrator) DispatchUrgentAlerts(ctx context.Context, schedChanges []
 				StudentName:      it.StudentName,
 				Urgency:          it.Urgency,
 				Title:            it.Title,
+				TitleTranslated:  it.TitleByLang[lang],
 				Summary:          summary,
 				Deadline:         it.Deadline,
 				SuggestedReplyFI: it.SuggestedReplyFI,
