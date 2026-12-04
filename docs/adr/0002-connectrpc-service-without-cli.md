@@ -1,0 +1,3 @@
+# ConnectRPC Service Without CLI Subcommands
+
+`wilma-hub` runs exclusively as a long-running HTTP/ConnectRPC service defined by Protobuf schemas rather than shipping separate CLI subcommands for operational tasks (`fetch`, `screen`, `analyze`, `notify`, `monthly-report`). A single `.proto` contract simultaneously serves strongly-typed gRPC/Protobuf and plain HTTP+JSON on one port—covering both operational control RPCs (manual sync, backfill reanalysis, live config updates) and downstream consumer queries (Home Assistant sensors, transit commute widgets, and an `.ics` calendar feed)—without maintaining duplicate CLI and HTTP entrypoints.

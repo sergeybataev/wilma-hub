@@ -1,0 +1,3 @@
+# Paperless-Agnostic Filesystem Document Sink
+
+Downloaded `Document Artifact` PDFs (bulletin attachments and Wilma *Tulosteet* printouts) are written atomically (`*.tmp` followed by rename) into a configurable local filesystem directory using a customizable path template and deduplicated by `(student_id, source_type, source_id, sha256)` in the store rather than integrating directly with Paperless-ngx's HTTP API. This keeps `wilma-hub` free of DMS-specific coupling while seamlessly supporting Paperless-ngx consume-directory rules (`PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS` or filename workflows), Nextcloud, Syncthing, or plain filesystem backups.

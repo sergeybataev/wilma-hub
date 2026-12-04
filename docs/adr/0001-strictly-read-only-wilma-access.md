@@ -1,0 +1,3 @@
+# Strictly Read-Only Wilma Access
+
+`wilma-hub` never mutates state in Wilma: it never marks messages read, submits absence explanations, signs up for invitations, or sends replies on a guardian's behalf. Because Wilma has no official public write API and its HTML form workflows vary across municipal deployments, keeping the `WilmaSource` seam strictly read-only eliminates the risk of broken form submissions, unintended messages to teachers, or silently clearing unread indicators in the official Wilma mobile app; instead, guardians coordinate via local database-backed `Acknowledgment` state and copy-pasteable Finnish reply drafts.

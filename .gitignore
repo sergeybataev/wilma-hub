@@ -1,0 +1,20 @@
+# Binaries
+/bin/
+/wilma-hub
+*.exe
+*.test
+*.out
+
+# Local secrets & runtime configs
+.env
+.env.*
+bootstrap.yaml
+bootstrap.json
+*.db
+*.sqlite
+*.sqlite3
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
