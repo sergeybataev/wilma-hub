@@ -173,10 +173,17 @@ func (c *OpenAICompatClient) chatJSON(ctx context.Context, cfg config.RuntimeCon
 }
 
 // Screen runs Tier 1 fast triage on the Finnish original.
+// When decision_model starts with "gemini-decision" and GEMINI_API_KEY is set, it calls
+// Google AI Studio's direct /v1beta/decisions endpoint (zero output tokens).
 func (c *OpenAICompatClient) Screen(ctx context.Context, cfg config.RuntimeConfig, cand store.TriageCandidate) (*ScreenOutput, error) {
 	model := strings.TrimSpace(cfg.DecisionModel)
 	if model == "" {
 		model = cfg.FlashModel
+	}
+	if strings.HasPrefix(model, "gemini-decision") {
+		if apiKey, err := config.ResolveEnv("GEMINI_API_KEY"); err == nil && strings.TrimSpace(apiKey) != "" {
+			return c.screenGoogleDecisions(ctx, model, strings.TrimSpace(apiKey), cand)
+		}
 	}
 	sys := `You are a fast Stage 1 triage classifier for Finnish school communications (Wilma).
 Evaluate the message or bulletin and return STRICT JSON only with keys:
@@ -200,6 +207,138 @@ Mark HIGH for teacher messages requiring action/reply, event sign-ups with deadl
 	out.ModelUsed = model
 	out.Usage = usage
 	return &out, nil
+}
+
+const googleDecisionsEndpoint = "https://generativelanguage.googleapis.com/v1beta/decisions"
+
+func (c *OpenAICompatClient) screenGoogleDecisions(ctx context.Context, model, apiKey string, cand store.TriageCandidate) (*ScreenOutput, error) {
+	input := fmt.Sprintf("Kind: %s\nStudent: %s (%s)\nSender: %s\nHasEventInvitation: %v\nTitle: %s\nBody:\n%s",
+		cand.ItemKind, cand.StudentName, cand.ClassName, cand.Sender, cand.HasInvitation, cand.Title, truncate(cand.Body, 2500))
+
+	reqBody := map[string]any{
+		"model": model,
+		"input": input,
+		"questions": map[string]any{
+			"important": map[string]any{
+				"type":         "noul",
+				"instructions": "Should a parent read, reply to, or act on this Finnish school (Wilma) message? False if pure generic admin/newsletter boilerplate.",
+			},
+			"critical": map[string]any{
+				"type":         "noul",
+				"instructions": "Is this a same-day urgent emergency, unexplained absence, or immediate guardian response required today?",
+			},
+			"high_urgency": map[string]any{
+				"type":         "noul",
+				"instructions": "Is this a teacher message requiring action/reply, event sign-up with a deadline, or important schedule/exam change?",
+			},
+			"category": map[string]any{
+				"type":         "choice",
+				"instructions": "Select the single best category for this Finnish school message.",
+				"criteria": map[string]string{
+					"schedule": "Timetable changes, cancelled/moved lessons, alternate meeting times or locations",
+					"exam":     "Tests, exams, quizzes, grading notices, homework deadlines",
+					"absence":  "Student absences, sick leave, tardiness, unexplained absences",
+					"event":    "School trips, parent evenings, celebrations, invitations, sign-ups",
+					"health":   "School nurse, doctor, dentist, vaccinations, wellbeing",
+					"general":  "General teacher updates, classroom news, reminders",
+					"admin":    "Administrative notices, Wilma system messages, forms, policies",
+				},
+			},
+			"needs_reply": map[string]any{
+				"type":         "noul",
+				"instructions": "Does the teacher or school expect a written reply in Wilma?",
+			},
+			"needs_action": map[string]any{
+				"type":         "noul",
+				"instructions": "Must a parent take an external action (sign up, pay, bring equipment, return form, RSVP)?",
+			},
+		},
+	}
+
+	rawReq, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, googleDecisionsEndpoint, bytes.NewReader(rawReq))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", apiKey)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("google decisions (%s): %w", model, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("google decisions %s HTTP %d: %s", model, resp.StatusCode, truncate(string(body), 300))
+	}
+
+	var parsed struct {
+		Answers map[string]struct {
+			Type          string             `json:"type"`
+			Noul          float64            `json:"noul"`
+			Choice        string             `json:"choice"`
+			Probabilities map[string]float64 `json:"probabilities"`
+			Confidence    float64            `json:"confidence"`
+		} `json:"answers"`
+		Usage struct {
+			TotalInputTokens  int64 `json:"total_input_tokens"`
+			TotalOutputTokens int64 `json:"total_output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("decode google decisions response: %w", err)
+	}
+	if len(parsed.Answers) == 0 {
+		return nil, fmt.Errorf("google decisions %s returned 0 answers", model)
+	}
+
+	imp := parsed.Answers["important"].Noul
+	crit := parsed.Answers["critical"].Noul
+	high := parsed.Answers["high_urgency"].Noul
+	reply := parsed.Answers["needs_reply"].Noul
+	action := parsed.Answers["needs_action"].Noul
+	cat := parsed.Answers["category"].Choice
+	if cat == "" {
+		cat = "general"
+	}
+
+	urgency := "LOW"
+	switch {
+	case crit >= 0.70:
+		urgency = "CRITICAL"
+	case high >= 0.60:
+		urgency = "HIGH"
+	case imp >= 0.50 || reply >= 0.50 || action >= 0.50:
+		urgency = "NORMAL"
+	}
+
+	conf := imp
+	if 1.0-imp > conf {
+		conf = 1.0 - imp
+	}
+	out := &ScreenOutput{
+		Important:   imp >= 0.50 || reply >= 0.50 || action >= 0.50 || crit >= 0.70,
+		Urgency:     urgency,
+		Category:    cat,
+		NeedsReply:  reply >= 0.50,
+		NeedsAction: action >= 0.50,
+		Confidence:  conf,
+		Escalate:    conf < 0.80 || urgency == "CRITICAL" || urgency == "HIGH",
+		RawJSON:     string(body),
+		ModelUsed:   model,
+		Usage: Usage{
+			PromptTokens:     parsed.Usage.TotalInputTokens,
+			CompletionTokens: parsed.Usage.TotalOutputTokens,
+		},
+	}
+	return out, nil
 }
 
 // Analyze runs Tier 2 context-aware Finnish translation (all requested languages in one call) and structured extraction.
