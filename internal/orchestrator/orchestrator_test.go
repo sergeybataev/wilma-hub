@@ -41,8 +41,8 @@ func (f *fakeWilma) Fetch(_ context.Context, _ wilma.AccountCredentials, student
 	return &wilma.FetchResult{
 		StudentNumber: studentNumber,
 		ClassName:     "6B",
-		ScheduleFrom:  "2026-12-07",
-		ScheduleTo:    "2026-12-07",
+		ScheduleFrom:  testFutureDate(),
+		ScheduleTo:    testFutureDate(),
 		FetchedEntities: map[wilma.EntityKind]bool{
 			wilma.EntitySchedule:    true,
 			wilma.EntityMessages:    true,
@@ -51,8 +51,8 @@ func (f *fakeWilma) Fetch(_ context.Context, _ wilma.AccountCredentials, student
 			wilma.EntityPrintouts:   true,
 		},
 		Schedule: []wilma.ScheduleLesson{
-			{Date: "2026-12-07", DayOfWeek: 1, Start: "08:15", End: "09:00", Subject: "Matematiikka", GroupID: 10},
-			{Date: "2026-12-07", DayOfWeek: 1, Start: "09:15", End: "10:00", Subject: "Liikunta", GroupID: 11},
+			{Date: testFutureDate(), DayOfWeek: 1, Start: "08:15", End: "09:00", Subject: "Matematiikka", GroupID: 10},
+			{Date: testFutureDate(), DayOfWeek: 1, Start: "09:15", End: "10:00", Subject: "Liikunta", GroupID: 11},
 		},
 		Messages: []wilma.SchoolMessage{
 			{
@@ -60,7 +60,7 @@ func (f *fakeWilma) Fetch(_ context.Context, _ wilma.AccountCredentials, student
 				Folder:     "inbox",
 				Subject:    "Retkipäivä maanantaina",
 				SenderName: "Opettaja A",
-				SentAt:     time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+				SentAt:     time.Now().UTC().Add(-1 * time.Hour),
 				Unread:     true,
 				Body:       "Maanantaina 7.12. koulu alkaa poikkeuksellisesti klo 09:00 Kaupunginmuseolla ja päättyy klo 13:00.",
 			},
@@ -69,7 +69,7 @@ func (f *fakeWilma) Fetch(_ context.Context, _ wilma.AccountCredentials, student
 			{Date: "2026-12-02", Subject: "Matematiikka", Name: "Koe 3", Grade: "9+", VerbalGrade: "Hieno työ!"},
 		},
 		LessonNotes: []wilma.LessonNote{
-			{Date: "2026-12-04", Start: "08:00", End: "08:45", Subject: "Matematiikka", TypeLabel: "Selvittämätön poissaolo", TypeClass: "at-tp1", Teacher: "Opettaja A"},
+			{Date: time.Now().UTC().Format("2006-01-02"), Start: "08:00", End: "08:45", Subject: "Matematiikka", TypeLabel: "Selvittämätön poissaolo", TypeClass: "at-tp1", Teacher: "Opettaja A"},
 		},
 		Documents: []wilma.DocumentRef{
 			{SourceType: "printout", SourceID: "55", Title: "Väliarviointi", FileName: "55.pdf", URL: "https://school.example.invalid/printouts/55.pdf", AuthContext: "wilma"},
@@ -108,7 +108,7 @@ func (fakeLLM) Analyze(_ context.Context, cfg config.RuntimeConfig, cand store.A
 	}
 	if cand.ItemKind == "message" {
 		out.ScheduleOverrides = []intelligence.ExtractedScheduleOverride{
-			{Date: "2026-12-07", StartTime: "09:00", EndTime: "13:00", Location: "City Museum", Reason: "Field trip Monday", Confidence: 0.95},
+			{Date: testFutureDate(), StartTime: "09:00", EndTime: "13:00", Location: "City Museum", Reason: "Field trip Monday", Confidence: 0.95},
 		}
 	}
 	return out, nil
@@ -241,7 +241,7 @@ func TestEndToEndSeams_SyncOverrideMultiLangDigestAckAndLiveReload(t *testing.T)
 	// 2. Verify message-derived ScheduleOverride reflected in GetDayPlan (actual start=09:00, location=City Museum) + Italian subject
 	dpResp, err := schoolCli.GetDayPlan(ctx, connect.NewRequest(&wilmav1.GetDayPlanRequest{
 		StudentId: "42001",
-		Date:      "2026-12-07",
+		Date:      testFutureDate(),
 		Language:  "it",
 	}))
 	if err != nil || len(dpResp.Msg.Plans) != 1 {
@@ -256,7 +256,7 @@ func TestEndToEndSeams_SyncOverrideMultiLangDigestAckAndLiveReload(t *testing.T)
 	}
 
 	// 3. Verify plain HTTP /day-plan & /schedule.ics endpoints for Home Assistant / HSL
-	httpResp, err := http.Get(ts.URL + "/api/v1/students/42001/day-plan?date=2026-12-07&lang=en")
+	httpResp, err := http.Get(ts.URL + "/api/v1/students/42001/day-plan?date="+testFutureDate()+"&lang=en")
 	if err != nil || httpResp.StatusCode != 200 {
 		t.Fatalf("HTTP day-plan failed: err=%v status=%v", err, httpResp)
 	}
@@ -278,7 +278,7 @@ func TestEndToEndSeams_SyncOverrideMultiLangDigestAckAndLiveReload(t *testing.T)
 	}
 
 	// 4. Verify multi-language Daily Digest (EN + IT) and idempotency
-	digResp, err := adminCli.TriggerDigest(ctx, connect.NewRequest(&wilmav1.TriggerDigestRequest{Date: "2026-12-04"}))
+	digResp, err := adminCli.TriggerDigest(ctx, connect.NewRequest(&wilmav1.TriggerDigestRequest{Date: time.Now().UTC().Format("2006-01-02")}))
 	if err != nil || digResp.Msg.TargetsDelivered != 2 {
 		t.Fatalf("expected 2 language digests delivered, got %+v err=%v", digResp.Msg, err)
 	}
@@ -385,3 +385,5 @@ func TestBackfillSilencesHistoricalNotifications(t *testing.T) {
 		t.Fatalf("expected 0 digest notifications for historical backfill items, got %+v", dig)
 	}
 }
+
+func testFutureDate() string { return time.Now().UTC().AddDate(0, 0, 3).Format("2006-01-02") }

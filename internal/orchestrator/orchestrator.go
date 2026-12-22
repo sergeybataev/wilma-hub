@@ -870,6 +870,7 @@ func (o *Orchestrator) SendDailyDigests(ctx context.Context, opts DigestOptions)
 	}
 
 	res := &DigestResult{}
+	var pendingRuns []store.DigestRun
 	for _, tgt := range targets {
 		if !tgt.Enabled || !tgt.ReceiveDailyDigest {
 			continue
@@ -955,7 +956,7 @@ func (o *Orchestrator) SendDailyDigests(ctx context.Context, opts DigestOptions)
 		if o.telemetry != nil {
 			o.telemetry.RecordNotification(ctx, tgt.Kind, "daily_digest", "ok")
 		}
-		_ = o.store.MarkDigestSent(ctx, store.DigestRun{
+		pendingRuns = append(pendingRuns, store.DigestRun{
 			ID:          uuid.NewString(),
 			TargetID:    tgt.ID,
 			DigestDate:  dateStr,
@@ -969,6 +970,9 @@ func (o *Orchestrator) SendDailyDigests(ctx context.Context, opts DigestOptions)
 			HomeworkIDs: hwIDs,
 			NoteIDs:     noteIDs,
 		})
+	}
+	for _, run := range pendingRuns {
+		_ = o.store.MarkDigestSent(ctx, run)
 	}
 	return res, nil
 }
